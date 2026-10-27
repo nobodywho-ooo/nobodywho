@@ -211,11 +211,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target:
-          - "x86_64-pc-windows-msvc"
-    runs-on: windows-latest
+        include:
+          - runner: windows-latest
+            target: "x86_64-pc-windows-msvc"
+          - runner: windows-11-arm
+            target: "aarch64-pc-windows-msvc"
+    runs-on: ${{ matrix.runner }}
     env:
-      RUSTFLAGS: -C target-cpu=x86-64-v3
+      RUSTFLAGS: ${{ contains(matrix.target, 'x86_64') && '-Ctarget-cpu=x86-64-v3' || '' }}
       # libgit2 (cargo's default git backend) ignores core.longpaths, so the deep
       # llama.cpp tools/ui/ submodule paths exceed Windows' 260-char MAX_PATH even
       # though LongPathsEnabled + core.longpaths are set below. Fetch with the git
@@ -274,11 +277,17 @@ jobs:
           Remove-Item -Recurse -Force C:/target/wheels -ErrorAction SilentlyContinue
           maturin build --verbose --release --locked --target ${{ matrix.target }}
         env:
+          NOBODYWHO_SKIP_CODEGEN: "1"
           # Use Ninja generator instead of Visual Studio generator.
           # This fixes a CMake ExternalProject issue where vulkan-shaders-gen's
           # install step fails to find cmake_install.cmake with the VS generator.
           # Ninja's simpler build structure avoids this problem entirely.
           CMAKE_GENERATOR: "Ninja"
+          # llama.cpp either requires Clang or GGML_NATIVE for Windows ARM builds.
+          # We prefer to use Clang, since we don't want to rely on whatever target
+          # features the GitHub runner has.
+          CC_aarch64_pc_windows_msvc: "clang-cl.exe"
+          CXX_aarch64_pc_windows_msvc: "clang-cl.exe"
       - name: "Upload wheel artifact"
         uses: actions/upload-artifact@v5
         with:
