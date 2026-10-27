@@ -14,8 +14,14 @@ project(${PROJECT_NAME} LANGUAGES CXX)
 # 3. Cached download
 # 4. Download from GitHub releases
 
-# Windows only supports x86_64 currently
-set(WINDOWS_ARCH "x86_64")
+# Detect architecture
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64|ARM64")
+  set(WINDOWS_ARCH "aarch64")
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
+  set(WINDOWS_ARCH "x86_64")
+else()
+  message(FATAL_ERROR "Unsupported architecture: ${CMAKE_SYSTEM_PROCESSOR}")
+endif()
 
 # Find dart executable - Flutter sets FLUTTER_ROOT during builds
 # On Windows, bin/dart is a .bat file; the real executable is in the bundled dart-sdk
