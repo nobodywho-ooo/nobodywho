@@ -192,43 +192,61 @@ pub fn get_model_cancellable(
         None => None,
     };
 
-    let gpu_layers =
-        memory::plan_model_loading(&real_model_path, real_mmproj_path.as_deref(), use_gpu);
-
-    info!(use_gpu = use_gpu, gpu_layers = gpu_layers, "Loading model");
-
     // llama.cpp skips bundled MTP layers unless asked, so load them with the target instead of twice.
     let mtp_bundled = real_draft_model_path
         .as_deref()
         .is_some_and(|p| same_file(p, &real_model_path));
-    let mut model_params = LlamaModelParams::default()
-        .with_n_gpu_layers(gpu_layers)
-        .with_load_mtp(mtp_bundled);
 
-    if cfg!(target_os = "emscripten") {
-        // Emscripten doesn't support partial unmapping, so if we try to use
-        // mmap there, it leaks a _lot_.
-        model_params = model_params.with_use_mmap(false);
-    }
+    // On desktop GPUs, let llama.cpp's dry run fit the offload, so the weights leave room for
+    // the context. Android picks its device below, and the web has no GPU.
+    let fitted = if use_gpu && !cfg!(any(target_os = "android", target_os = "emscripten")) {
+        memory::fit_gpu_offload(
+            LlamaModelParams::default().with_load_mtp(mtp_bundled),
+            &real_model_path,
+            real_mmproj_path.as_deref(),
+            real_draft_model_path.as_deref().filter(|_| !mtp_bundled),
+        )
+    } else {
+        None
+    };
+    let (model_params, gpu_layers) = match fitted {
+        Some(fitted) => fitted,
+        None => {
+            let gpu_layers =
+                memory::plan_model_loading(&real_model_path, real_mmproj_path.as_deref(), use_gpu);
+            let mut model_params = LlamaModelParams::default()
+                .with_n_gpu_layers(gpu_layers)
+                .with_load_mtp(mtp_bundled);
 
-    if cfg!(target_os = "android") {
-        let device = if use_gpu && gpu_layers > 0 {
-            memory::select_best_gpu()
-        } else {
-            None
-        };
-        if let Some(device) = &device {
-            info!(backend = %device.backend, device = %device.name, gpu_layers, "Selected Android GPU");
+            if cfg!(target_os = "emscripten") {
+                // Emscripten doesn't support partial unmapping, so if we try to use
+                // mmap there, it leaks a _lot_.
+                model_params = model_params.with_use_mmap(false);
+            }
+
+            if cfg!(target_os = "android") {
+                let device = if use_gpu && gpu_layers > 0 {
+                    memory::select_best_gpu()
+                } else {
+                    None
+                };
+                if let Some(device) = &device {
+                    info!(backend = %device.backend, device = %device.name, gpu_layers, "Selected Android GPU");
+                }
+                // An empty list explicitly selects CPU. Do not let llama.cpp combine
+                // OpenCL and Vulkan devices backed by the same physical GPU.
+                let devices: Vec<_> = device.into_iter().map(|d| d.index).collect();
+                model_params = model_params.with_devices(&devices).map_err(|e| {
+                    LoadModelError::InvalidModel(format!("Failed to select Android GPU: {e}"))
+                })?;
+            }
+
+            (Box::pin(model_params), gpu_layers)
         }
-        // An empty list explicitly selects CPU. Do not let llama.cpp combine
-        // OpenCL and Vulkan devices backed by the same physical GPU.
-        let devices: Vec<_> = device.into_iter().map(|d| d.index).collect();
-        model_params = model_params.with_devices(&devices).map_err(|e| {
-            LoadModelError::InvalidModel(format!("Failed to select Android GPU: {e}"))
-        })?;
-    }
+    };
 
-    let model_params = pin!(model_params);
+    info!(use_gpu = use_gpu, gpu_layers = gpu_layers, "Loading model");
+
     let load_span = info_span!("model_load", path = %real_model_path.display());
     let _guard = load_span.enter();
 
