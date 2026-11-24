@@ -1,5 +1,5 @@
 use crate::errors::{MemoryDetectionError, MemoryError};
-use crate::host_memory::{self, HostMemory};
+use crate::host_memory;
 use std::path::Path;
 use tracing::warn;
 
@@ -20,16 +20,43 @@ pub struct LoadingPlan {
     pub warnings: Vec<String>,
 }
 
-pub(crate) struct AvailableMemory {
-    pub free_bytes: u64,
-    pub usable_bytes: u64,
+/// Where model weights and the KV cache can live.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Memory {
+    /// One pool: CPU only (or GPU disabled), Apple silicon, integrated GPUs.
+    Shared { free: u64, total: u64 },
+    /// Host RAM plus a discrete GPU's own VRAM.
+    Dedicated {
+        ram_free: u64,
+        ram_total: u64,
+        vram_free: u64,
+        vram_total: u64,
+    },
 }
 
-#[derive(Clone, Copy)]
-struct GpuMemory {
-    free_bytes: u64,
-    total_bytes: u64,
-    shares_host_memory: bool,
+impl Memory {
+    fn free_and_total(self) -> (u64, u64) {
+        match self {
+            Memory::Shared { free, total } => (free, total),
+            Memory::Dedicated {
+                ram_free,
+                ram_total,
+                vram_free,
+                vram_total,
+            } => (ram_free + vram_free, ram_total + vram_total),
+        }
+    }
+
+    /// Free memory for model weights, which llama.cpp can split across RAM and VRAM.
+    pub(crate) fn free(self) -> u64 {
+        self.free_and_total().0
+    }
+
+    /// Free memory, leaving a quarter of the total for the OS and other apps.
+    pub(crate) fn usable(self) -> u64 {
+        let (free, total) = self.free_and_total();
+        free.min(total * 3 / 4)
+    }
 }
 
 fn device_free(d: &llama_cpp_2::LlamaBackendDevice) -> u64 {
@@ -110,59 +137,29 @@ fn select_gpu_from(
     })
 }
 
-fn gpu_shares_host_memory(
-    device_type: llama_cpp_2::LlamaBackendDeviceType,
-    apple_unified_memory: bool,
-) -> bool {
-    apple_unified_memory
-        || matches!(
-            device_type,
-            llama_cpp_2::LlamaBackendDeviceType::IntegratedGpu
-        )
-}
-
-fn available_model_memory_from(
-    host: HostMemory,
-    gpus: &[GpuMemory],
-    use_gpu: bool,
-) -> AvailableMemory {
-    let dedicated_gpu = if use_gpu {
-        gpus.iter()
-            .filter(|gpu| !gpu.shares_host_memory)
-            .max_by_key(|gpu| gpu.free_bytes)
-            .copied()
+pub(crate) fn detect_memory(use_gpu: bool) -> Result<Memory, MemoryDetectionError> {
+    let host = host_memory::available()?;
+    // Integrated GPUs share RAM, and so does Apple silicon's Metal device, which reports `Gpu`.
+    let apple_silicon = cfg!(all(target_vendor = "apple", target_arch = "aarch64"));
+    let vram = if use_gpu && !apple_silicon {
+        usable_gpus(backend_devices())
+            .filter(|d| matches!(d.device_type, llama_cpp_2::LlamaBackendDeviceType::Gpu))
+            .max_by_key(device_free)
     } else {
         None
     };
-    let total_bytes = host
-        .total_bytes
-        .saturating_add(dedicated_gpu.map(|gpu| gpu.total_bytes).unwrap_or(0));
-    let free_bytes = host
-        .available_bytes
-        .saturating_add(dedicated_gpu.map(|gpu| gpu.free_bytes).unwrap_or(0))
-        .min(total_bytes);
-
-    AvailableMemory {
-        free_bytes,
-        usable_bytes: free_bytes.min(total_bytes.saturating_mul(3) / 4),
-    }
-}
-
-pub(crate) fn available_model_memory(
-    use_gpu: bool,
-) -> Result<AvailableMemory, MemoryDetectionError> {
-    let host = host_memory::available()?;
-    let gpus = usable_gpus(backend_devices())
-        .map(|device| GpuMemory {
-            free_bytes: device_free(&device),
-            total_bytes: device.memory_total as u64,
-            shares_host_memory: gpu_shares_host_memory(
-                device.device_type,
-                cfg!(all(target_vendor = "apple", target_arch = "aarch64")),
-            ),
-        })
-        .collect::<Vec<_>>();
-    Ok(available_model_memory_from(host, &gpus, use_gpu))
+    Ok(match vram {
+        None => Memory::Shared {
+            free: host.available_bytes,
+            total: host.total_bytes,
+        },
+        Some(gpu) => Memory::Dedicated {
+            ram_free: host.available_bytes,
+            ram_total: host.total_bytes,
+            vram_free: device_free(&gpu),
+            vram_total: gpu.memory_total as u64,
+        },
+    })
 }
 
 fn read_gguf_model_info(path: &Path) -> Option<GgufModelInfo> {
@@ -181,16 +178,9 @@ fn read_gguf_model_info(path: &Path) -> Option<GgufModelInfo> {
     // which can degrade performance by 3-30x depending on model size.
     let block_count = find_u32(".block_count")?;
     Some(GgufModelInfo {
-        n_layers: block_count + 1,
+        n_layers: block_count.checked_add(1)?,
         file_size,
     })
-}
-
-fn estimate_per_layer_bytes(info: &GgufModelInfo) -> u64 {
-    if info.n_layers == 0 {
-        return info.file_size;
-    }
-    info.file_size / info.n_layers as u64
 }
 
 fn estimate_kv_cache_bytes(arch: &ModelArchitecture, n_ctx: u32) -> u64 {
@@ -250,15 +240,12 @@ pub(crate) fn plan_model_loading(
         }
     }
 
-    let per_layer = estimate_per_layer_bytes(&info);
-    if per_layer == 0 {
-        return LoadingPlan {
-            gpu_layers: u32::MAX,
-            warnings: vec![],
-        };
-    }
-
-    let gpu_layers_estimate = (available / per_layer).min(info.n_layers as u64) as u32;
+    // Only zero if `block_count` is corrupt; offload everything and let llama.cpp complain.
+    let per_layer = info.file_size / info.n_layers as u64;
+    let gpu_layers_estimate = available
+        .checked_div(per_layer)
+        .unwrap_or(u64::MAX)
+        .min(info.n_layers as u64) as u32;
     let min_useful_layers = (info.n_layers as f64 * 0.1).ceil() as u32;
 
     let mut warnings = vec![];
@@ -358,87 +345,36 @@ pub(crate) fn plan_context(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use llama_cpp_2::LlamaBackendDeviceType::{Gpu, IntegratedGpu};
 
     const GIB: u64 = 1024 * 1024 * 1024;
 
-    fn host(available: u64, total: u64) -> HostMemory {
-        HostMemory {
-            available_bytes: available,
-            total_bytes: total,
-        }
-    }
-
-    fn gpu(free: u64, total: u64, shares_host_memory: bool) -> GpuMemory {
-        GpuMemory {
-            free_bytes: free,
-            total_bytes: total,
-            shares_host_memory,
-        }
+    fn shared(free: u64, total: u64) -> Memory {
+        Memory::Shared { free, total }
     }
 
     #[test]
     fn reserves_a_quarter_of_total_memory() {
-        let memory = available_model_memory_from(host(15 * GIB, 16 * GIB), &[], false);
-        assert_eq!(memory.free_bytes, 15 * GIB);
-        assert_eq!(memory.usable_bytes, 12 * GIB);
+        let memory = shared(15 * GIB, 16 * GIB);
+        assert_eq!(memory.free(), 15 * GIB);
+        assert_eq!(memory.usable(), 12 * GIB);
     }
 
     #[test]
     fn uses_constrained_available_host_memory() {
-        let memory = available_model_memory_from(host(3 * GIB, 16 * GIB), &[], false);
-        assert_eq!(memory.free_bytes, 3 * GIB);
-        assert_eq!(memory.usable_bytes, 3 * GIB);
+        let memory = shared(3 * GIB, 16 * GIB);
+        assert_eq!(memory.free(), 3 * GIB);
+        assert_eq!(memory.usable(), 3 * GIB);
     }
 
     #[test]
-    fn does_not_double_count_integrated_gpu_memory() {
-        let memory = available_model_memory_from(
-            host(6 * GIB, 8 * GIB),
-            &[gpu(6 * GIB, 8 * GIB, true)],
-            true,
-        );
-        assert_eq!(memory.free_bytes, 6 * GIB);
-    }
-
-    #[test]
-    fn treats_apple_metal_gpu_as_unified_memory() {
-        // llama.cpp's Metal device reports type Gpu (backend "MTL"), not IntegratedGpu.
-        assert!(gpu_shares_host_memory(Gpu, true));
-        let memory = available_model_memory_from(
-            host(6 * GIB, 8 * GIB),
-            &[gpu(6 * GIB, 8 * GIB, true)],
-            true,
-        );
-        assert_eq!(memory.free_bytes, 6 * GIB);
-    }
-
-    #[test]
-    fn only_integrated_gpus_share_memory_off_apple_silicon() {
-        assert!(!gpu_shares_host_memory(Gpu, false));
-        assert!(gpu_shares_host_memory(IntegratedGpu, false));
-    }
-
-    #[test]
-    fn does_not_double_count_mac_memory() {
-        // Measured on a 24 GiB M4 Pro Mac mini: 19.18 GiB host available,
-        // Metal working set 17.76 GiB. Before the fix this summed to 36.99 GiB.
-        let gpus = [gpu(
-            17_760 * GIB / 1000,
-            17_760 * GIB / 1000,
-            gpu_shares_host_memory(Gpu, true),
-        )];
-        let memory = available_model_memory_from(host(19_180 * GIB / 1000, 24 * GIB), &gpus, true);
-        assert_eq!(memory.free_bytes, 19_180 * GIB / 1000);
-        assert_eq!(memory.usable_bytes, 18 * GIB);
-    }
-
-    #[test]
-    fn adds_discrete_gpu_memory_when_enabled() {
-        let gpus = [gpu(7 * GIB, 8 * GIB, false)];
-        let with_gpu = available_model_memory_from(host(6 * GIB, 8 * GIB), &gpus, true);
-        let without_gpu = available_model_memory_from(host(6 * GIB, 8 * GIB), &gpus, false);
-        assert_eq!(with_gpu.free_bytes, 13 * GIB);
-        assert_eq!(without_gpu.free_bytes, 6 * GIB);
+    fn adds_discrete_gpu_memory() {
+        let memory = Memory::Dedicated {
+            ram_free: 6 * GIB,
+            ram_total: 8 * GIB,
+            vram_free: 7 * GIB,
+            vram_total: 8 * GIB,
+        };
+        assert_eq!(memory.free(), 13 * GIB);
+        assert_eq!(memory.usable(), 12 * GIB);
     }
 }

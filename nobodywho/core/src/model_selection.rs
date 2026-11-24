@@ -65,13 +65,13 @@ pub(crate) fn resolve_model_path(
         return Ok(model_path);
     }
 
-    let available_memory = memory::available_model_memory(use_gpu)?;
-    let recommendation = resolve_model_path_for(model_path, available_memory.usable_bytes);
+    let available_memory = memory::detect_memory(use_gpu)?;
+    let recommendation = resolve_model_path_for(model_path, available_memory.usable());
 
     info!(
         model = recommendation,
-        available_memory_gib = available_memory.free_bytes as f64 / GIB as f64,
-        usable_memory_gib = available_memory.usable_bytes as f64 / GIB as f64,
+        available_memory_gib = available_memory.free() as f64 / GIB as f64,
+        usable_memory_gib = available_memory.usable() as f64 / GIB as f64,
         "Automatically selected model"
     );
 
