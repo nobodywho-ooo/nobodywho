@@ -37,6 +37,8 @@ pub struct Model {
     pub(crate) language_model: LlamaModel,
     pub(crate) projection_model: Option<Mutex<ProjectionModel>>,
     pub(crate) draft_model: Option<DraftModel>,
+    /// Layers offloaded to the GPU, counting the output layer as llama.cpp does.
+    pub(crate) gpu_layers: u32,
 }
 
 #[derive(Debug)]
@@ -245,7 +247,7 @@ pub fn get_model_cancellable(
         }
     };
 
-    info!(use_gpu = use_gpu, gpu_layers = gpu_layers, "Loading model");
+    info!(use_gpu = use_gpu, "Loading model");
 
     let load_span = info_span!("model_load", path = %real_model_path.display());
     let _guard = load_span.enter();
@@ -268,7 +270,9 @@ pub fn get_model_cancellable(
             },
         )?;
 
-    info!("Model loaded successfully");
+    // llama.cpp offloads at most every layer and the output layer.
+    let gpu_layers = gpu_layers.min(language_model.n_layer() + 1);
+    info!(gpu_layers, "Model loaded successfully");
     // mtmd's current API chooses its own GPU; retain CPU projection on Android
     // until it can use the text model's selected device too.
     let projection_model = real_mmproj_path
@@ -315,6 +319,7 @@ pub fn get_model_cancellable(
         language_model,
         projection_model,
         draft_model,
+        gpu_layers,
     })
 }
 

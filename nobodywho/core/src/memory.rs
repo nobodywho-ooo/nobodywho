@@ -10,13 +10,6 @@ pub(crate) struct GgufModelInfo {
     pub file_size: u64,
 }
 
-pub(crate) struct ModelArchitecture {
-    pub n_layers: u32,
-    pub n_embd: u32,
-    pub n_head: u32,
-    pub n_head_kv: u32,
-}
-
 /// Free and total bytes of one memory pool.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Memory {
@@ -43,6 +36,42 @@ impl SystemMemory {
     pub(crate) fn usable(self) -> u64 {
         let total = self.ram.total + self.vram.map_or(0, |vram| vram.total);
         self.free().min(total * 3 / 4)
+    }
+
+    /// The largest context that fits, with what `n_ctx` needs in the tightest pool and its
+    /// free bytes. Each layer's KV cache sits with its layer, and llama.cpp's compute buffer
+    /// (`compute.0 + compute.1 * n_ctx` bytes) with the output layer.
+    fn fit_context(
+        self,
+        gpu_layers: u32,
+        n_layer: u32,
+        n_ctx: u32,
+        kv_per_token: u64,
+        compute: (f64, f64),
+    ) -> (f64, f64, u64) {
+        // Per pool: (share of the KV cache, runs the output layer, free bytes).
+        let pools = match self.vram {
+            None => vec![(1.0, true, self.ram.free)],
+            Some(vram) => {
+                // llama.cpp offloads the output layer first, then the last layers.
+                let gpu_share =
+                    gpu_layers.saturating_sub(1).min(n_layer) as f64 / n_layer.max(1) as f64;
+                vec![
+                    (1.0 - gpu_share, gpu_layers == 0, self.ram.free),
+                    (gpu_share, gpu_layers > 0, vram.free),
+                ]
+            }
+        };
+        pools
+            .into_iter()
+            .map(|(kv_share, has_compute, free)| {
+                let (fixed, compute_per_token) = if has_compute { compute } else { (0.0, 0.0) };
+                let per_token = kv_share * kv_per_token as f64 + compute_per_token;
+                let max_n_ctx = (free as f64 - fixed) / per_token;
+                (max_n_ctx, fixed + per_token * n_ctx as f64, free)
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .expect("at least one pool")
     }
 }
 
@@ -179,12 +208,6 @@ fn read_gguf_model_info(path: &Path) -> Option<GgufModelInfo> {
         n_layers: block_count + 1,
         file_size,
     })
-}
-
-fn estimate_kv_cache_bytes(arch: &ModelArchitecture, n_ctx: u32) -> u64 {
-    // KV cache: 2 (K+V) * n_layers * n_ctx * n_head_kv * head_dim * 2 bytes (f16)
-    let head_dim = arch.n_embd.checked_div(arch.n_head).unwrap_or(64) as u64;
-    2 * arch.n_layers as u64 * n_ctx as u64 * arch.n_head_kv as u64 * head_dim * 2
 }
 
 /// Context size the GPU offload is fitted for. A `Model` is loaded before any context
@@ -366,12 +389,9 @@ pub(crate) fn plan_model_loading(
 
 // --- Context planning ---
 
-/// Check the KV cache of `n_ctx` tokens fits in memory, and return `n_ubatch`.
-pub(crate) fn plan_context(
-    n_ctx: u32,
-    has_projection_model: bool,
-    arch: ModelArchitecture,
-) -> Result<u32, MemoryError> {
+/// Check a context of `n_ctx` tokens fits where the model's layers are, and return `n_ubatch`.
+pub(crate) fn plan_context(n_ctx: u32, model: &crate::llm::Model) -> Result<u32, MemoryError> {
+    let has_projection_model = model.projection_model.is_some();
     let n_ubatch = n_ctx.min(n_ubatch(has_projection_model));
 
     if has_projection_model && n_ctx < 2048 {
@@ -382,27 +402,72 @@ pub(crate) fn plan_context(
         );
     }
 
-    let devices = backend_devices();
-    let cpu_free: u64 = devices
-        .iter()
-        .find(|d| matches!(d.device_type, llama_cpp_2::LlamaBackendDeviceType::Cpu))
-        .map(device_free)
-        .unwrap_or(0);
-
-    let (total_available, available_gb_label) = match select_best_gpu() {
-        Some(gpu) => (device_free(&gpu) + cpu_free, device_free(&gpu) as f64 / 1e9),
-        None => (cpu_free, cpu_free as f64 / 1e9),
+    // Recurrent models (Mamba, RWKV) have no KV cache. Some hybrids (Qwen3.5) make layer `i`
+    // attention when `(i + 1) % full_attention_interval == 0`; for others we count every layer.
+    let lm = &model.language_model;
+    let n_layer = lm.n_layer();
+    let arch_u32 = |key: &str| -> Option<u32> {
+        let arch = lm.meta_val_str("general.architecture").ok()?;
+        lm.meta_val_str(&format!("{arch}.{key}")).ok()?.parse().ok()
     };
+    let kv_layers = if lm.is_recurrent() {
+        0
+    } else {
+        arch_u32("full_attention_interval")
+            .and_then(|interval| n_layer.checked_div(interval))
+            .unwrap_or(n_layer)
+    };
+    // Many models (Qwen3, Qwen3.5) set a head size other than `n_embd / n_head`.
+    let default_head_dim = (lm.n_embd() as u32).checked_div(lm.n_head()).unwrap_or(64);
+    let k_dim = arch_u32("attention.key_length").unwrap_or(default_head_dim);
+    let v_dim = arch_u32("attention.value_length").unwrap_or(default_head_dim);
+    let f16_bytes = 2; // we don't quantize the KV cache (yet)
+    let kv_per_token =
+        kv_layers as u64 * lm.n_head_kv() as u64 * (k_dim + v_dim) as u64 * f16_bytes;
 
-    let kv_estimate = estimate_kv_cache_bytes(&arch, n_ctx);
-
-    if kv_estimate > total_available {
-        let max_n_ctx = (total_available * n_ctx as u64 / kv_estimate) as u32;
-        return Err(MemoryError::InsufficientMemory {
-            required_gb: kv_estimate as f64 / 1e9,
-            available_gb: available_gb_label,
-            suggestion: format!("reduce n_ctx to {max_n_ctx}"),
-        });
+    // Sliding-window layers keep only the window, and MLA (DeepSeek) caches a compressed
+    // latent; the estimate above models neither.
+    let memory = if crate::inference::sliding_window(lm).is_some()
+        || arch_u32("attention.kv_lora_rank").is_some()
+    {
+        debug!("Skipping the KV cache check for a sliding-window or MLA model");
+        None
+    } else {
+        detect_memory(true)
+            .inspect_err(|e| {
+                warn!("Could not read available memory, skipping the KV cache check: {e}")
+            })
+            .ok()
+    };
+    if let Some(memory) = memory {
+        // llama.cpp's compute buffer is mostly f32 logits and an f16 attention mask; the rest
+        // stays under a quarter more.
+        let compute = (
+            lm.n_vocab() as f64 * n_ubatch as f64 * 4.0 * 1.25,
+            n_ubatch as f64 * 2.0 * 1.25,
+        );
+        let (max_n_ctx, needed, free) =
+            memory.fit_context(model.gpu_layers, n_layer, n_ctx, kv_per_token, compute);
+        debug!(
+            kv_per_token,
+            ?compute,
+            ?memory,
+            gpu_layers = model.gpu_layers,
+            max_n_ctx,
+            "KV cache check"
+        );
+        if max_n_ctx < n_ctx as f64 {
+            let max_n_ctx = max_n_ctx.max(0.0) as u32 / 256 * 256;
+            return Err(MemoryError::InsufficientMemory {
+                required_gb: needed / 1e9,
+                available_gb: free as f64 / 1e9,
+                suggestion: if max_n_ctx >= 512 {
+                    format!("reduce n_ctx to {max_n_ctx}")
+                } else {
+                    "use a smaller model or free up memory".to_string()
+                },
+            });
+        }
     }
 
     Ok(n_ubatch)
@@ -438,6 +503,47 @@ mod tests {
         };
         assert_eq!(memory.free(), 3 * GIB);
         assert_eq!(memory.usable(), 3 * GIB);
+    }
+
+    #[test]
+    fn context_fits_where_its_layers_are() {
+        let dedicated = SystemMemory {
+            ram: Memory {
+                free: 32 * GIB,
+                total: 64 * GIB,
+            },
+            vram: Some(Memory {
+                free: 8 * GIB,
+                total: 12 * GIB,
+            }),
+        };
+        let shared = SystemMemory {
+            ram: Memory {
+                free: 30 * GIB,
+                total: 64 * GIB,
+            },
+            vram: None,
+        };
+        let gib = GIB as f64;
+        // 1 MiB of KV cache per token; 1 GiB of compute buffer plus 1 KiB per token.
+        let fit = |memory: SystemMemory, gpu_layers| {
+            memory.fit_context(gpu_layers, 32, 4096, 1 << 20, (gib, 1024.0))
+        };
+        let per_token = (1 << 20) as f64 + 1024.0;
+        // All 32 layers and the output layer on the GPU (or the default of "all"): VRAM.
+        let on_gpu = (
+            (8.0 - 1.0) * gib / per_token,
+            gib + 4096.0 * per_token,
+            8 * GIB,
+        );
+        assert_eq!(fit(dedicated, 33), on_gpu);
+        assert_eq!(fit(dedicated, u32::MAX), on_gpu);
+        // The output layer and the last 16 layers: half the cache and the buffer in VRAM.
+        let half = (1 << 19) as f64 + 1024.0;
+        assert_eq!(fit(dedicated, 17).0, 7.0 * gib / half);
+        // On the CPU: RAM.
+        assert_eq!(fit(dedicated, 0).0, 31.0 * gib / per_token);
+        assert_eq!(fit(shared, 33).0, 29.0 * gib / per_token);
     }
 
     #[test]
