@@ -37,6 +37,8 @@ pub struct Model {
     pub(crate) language_model: LlamaModel,
     pub(crate) projection_model: Option<Mutex<ProjectionModel>>,
     pub(crate) draft_model: Option<DraftModel>,
+    /// Layers offloaded to the GPU, as passed to llama.cpp (may exceed the layer count).
+    pub(crate) gpu_layers: u32,
 }
 
 #[derive(Debug)]
@@ -313,6 +315,7 @@ pub fn get_model_cancellable(
         language_model,
         projection_model,
         draft_model,
+        gpu_layers,
     })
 }
 
