@@ -300,6 +300,8 @@ impl<'a> InferenceEngine<'a> {
         }
 
         let ctx_params = LlamaContextParams::default()
+            // A model loaded for the CPU shouldn't claim GPU memory for big-batch offload.
+            .with_op_offload(model.on_gpu)
             .with_n_ctx(std::num::NonZero::new(planned_n_ctx))
             .with_n_batch(planned_n_ctx) // n_batch sets the max size of a batch (i.e. max prompt size)
             .with_n_ubatch(n_ubatch)
@@ -329,6 +331,7 @@ impl<'a> InferenceEngine<'a> {
                     info!("Initializing MTP speculative draft context");
                     // MTP replays every batch the target decodes, prompts included.
                     let draft_params = LlamaContextParams::default()
+                        .with_op_offload(model.on_gpu)
                         .with_n_ctx(std::num::NonZero::new(planned_n_ctx))
                         .with_n_batch(planned_n_ctx)
                         .with_n_ubatch(n_ubatch)

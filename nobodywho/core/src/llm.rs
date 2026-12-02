@@ -37,6 +37,8 @@ pub struct Model {
     pub(crate) language_model: LlamaModel,
     pub(crate) projection_model: Option<Mutex<ProjectionModel>>,
     pub(crate) draft_model: Option<DraftModel>,
+    /// Some layers are on a GPU.
+    pub(crate) on_gpu: bool,
 }
 
 #[derive(Debug)]
@@ -299,6 +301,7 @@ pub fn get_model_cancellable(
         language_model,
         projection_model,
         draft_model,
+        on_gpu: use_gpu && gpu_layers > 0,
     })
 }
 
