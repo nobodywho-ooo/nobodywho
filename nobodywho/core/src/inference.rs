@@ -299,7 +299,13 @@ impl<'a> InferenceEngine<'a> {
             warn!("{}", w);
         }
 
+        // A full-size SWA cache can be cut anywhere, but costs as much as full attention
+        // (4.8 GB at 24k tokens for Gemma 4 26B). The windowed cache rewinds to checkpoints
+        // instead, like recurrent models. MTP drafts roll back by cutting, so keep it full there.
+        let windowed_swa =
+            mtp.is_none() && !use_embeddings && has_sliding_window(&model.language_model);
         let ctx_params = LlamaContextParams::default()
+            .with_swa_full(!windowed_swa)
             .with_n_ctx(std::num::NonZero::new(planned_n_ctx))
             .with_n_batch(planned_n_ctx) // n_batch sets the max size of a batch (i.e. max prompt size)
             .with_n_ubatch(n_ubatch)
@@ -369,6 +375,7 @@ impl<'a> InferenceEngine<'a> {
             },
             tokenizer,
             use_embeddings,
+            windowed_swa,
         ))
     }
 
@@ -379,11 +386,12 @@ impl<'a> InferenceEngine<'a> {
         batch_capacity: BatchCapacity,
         tokenizer: Tokenizer<'a>,
         use_embeddings: bool,
+        windowed_swa: bool,
     ) -> Self {
         // The batch limit is sequence IDs per token; each embedding token
         // belongs to one sequence.
         let batch = LlamaBatch::new(ctx.n_ctx() as usize, 1);
-        let needs_checkpoints = model.is_recurrent() || model.is_hybrid();
+        let needs_checkpoints = model.is_recurrent() || model.is_hybrid() || windowed_swa;
 
         Self {
             n_past: 0,
@@ -993,6 +1001,14 @@ impl<E> From<ReadError> for BatchedReadError<E> {
     }
 }
 
+/// Whether the model has sliding-window attention layers (e.g. Gemma 3/4).
+fn has_sliding_window(model: &LlamaModel) -> bool {
+    model
+        .meta_val_str("general.architecture")
+        .and_then(|arch| model.meta_val_str(&format!("{arch}.attention.sliding_window")))
+        .is_ok_and(|window| window.parse::<u64>().is_ok_and(|w| w > 0))
+}
+
 fn embedding_batch_ranges(
     token_counts: &[usize],
     n_batch: usize,
@@ -1087,6 +1103,7 @@ mod tests {
                 None,
                 capacity,
                 tokenizer,
+                false,
                 false,
             )
         };
