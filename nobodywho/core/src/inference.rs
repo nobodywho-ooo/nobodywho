@@ -253,6 +253,15 @@ pub(crate) struct InferenceEngine<'a> {
     checkpoint: Option<Checkpoint>,
     /// A second checkpoint where the first message's content starts, so a new conversation
     /// with the same system prompt doesn't re-read it. Same invariant as `checkpoint`.
+    ///
+    /// Why not more checkpoints: Checkpoints are expensive in terms of memory.
+    /// Across the recurrent Qwen models, a checkpoint is equivalent to the KV cache of
+    /// about 1600-3200 tokens. The main `checkpoint` is needed for utilizing the cache on
+    /// later turns, and this `prefix_checkpoint` covers the common case of resetting the
+    /// history or (partly) when context shifting. Saving more checkpoints than these
+    /// (e.g. every 2000 tokens) would heavily increase the memory we use and shorten the
+    /// max context length (on machine with unified memory: checkpoints use cpu ram),
+    /// while not being useful in standard use cases.
     prefix_checkpoint: Option<Checkpoint>,
 }
 
