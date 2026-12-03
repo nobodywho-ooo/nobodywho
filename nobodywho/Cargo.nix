@@ -1461,88 +1461,6 @@ rec {
         };
         resolvedDefaultFeatures = [ "default" "std" ];
       };
-      "bindgen" = rec {
-        crateName = "bindgen";
-        version = "0.72.1";
-        edition = "2021";
-        sha256 = "15bq73y3wd3x3vxh3z3g72hy08zs8rxg1f0i1xsrrd6g16spcdwr";
-        libPath = "lib.rs";
-        authors = [
-          "Jyun-Yan You <jyyou.tw@gmail.com>"
-          "Emilio Cobos Álvarez <emilio@crisal.io>"
-          "Nick Fitzgerald <fitzgen@gmail.com>"
-          "The Servo project developers"
-        ];
-        dependencies = [
-          {
-            name = "bitflags";
-            packageId = "bitflags 2.13.2";
-          }
-          {
-            name = "cexpr";
-            packageId = "cexpr";
-          }
-          {
-            name = "clang-sys";
-            packageId = "clang-sys";
-            features = [ "clang_11_0" ];
-          }
-          {
-            name = "itertools";
-            packageId = "itertools 0.10.5";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "log";
-            packageId = "log";
-            optional = true;
-          }
-          {
-            name = "prettyplease";
-            packageId = "prettyplease";
-            optional = true;
-            features = [ "verbatim" ];
-          }
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "regex";
-            packageId = "regex";
-            usesDefaultFeatures = false;
-            features = [ "std" "unicode-perl" ];
-          }
-          {
-            name = "rustc-hash";
-            packageId = "rustc-hash";
-          }
-          {
-            name = "shlex";
-            packageId = "shlex 1.3.0";
-          }
-          {
-            name = "syn";
-            packageId = "syn 2.0.119";
-            features = [ "full" "extra-traits" "visit-mut" ];
-          }
-        ];
-        features = {
-          "__cli" = [ "dep:clap" "dep:clap_complete" ];
-          "default" = [ "logging" "prettyplease" "runtime" ];
-          "experimental" = [ "dep:annotate-snippets" ];
-          "logging" = [ "dep:log" ];
-          "prettyplease" = [ "dep:prettyplease" ];
-          "runtime" = [ "clang-sys/runtime" ];
-          "static" = [ "clang-sys/static" ];
-        };
-        resolvedDefaultFeatures = [ "default" "logging" "prettyplease" "runtime" ];
-      };
       "bit-set 0.5.3" = rec {
         crateName = "bit-set";
         version = "0.5.3";
@@ -2173,31 +2091,13 @@ rec {
           }
           {
             name = "shlex";
-            packageId = "shlex 2.0.1";
+            packageId = "shlex";
           }
         ];
         features = {
           "parallel" = [ "dep:jobserver" "dep:libc" ];
         };
         resolvedDefaultFeatures = [ "parallel" ];
-      };
-      "cexpr" = rec {
-        crateName = "cexpr";
-        version = "0.6.0";
-        edition = "2018";
-        sha256 = "0rl77bwhs5p979ih4r0202cn5jrfsrbgrksp40lkfz5vk1x3ib3g";
-        authors = [
-          "Jethro Beekman <jethro@jbeekman.nl>"
-        ];
-        dependencies = [
-          {
-            name = "nom";
-            packageId = "nom 7.1.3";
-            usesDefaultFeatures = false;
-            features = [ "std" ];
-          }
-        ];
-
       };
       "cfg-if" = rec {
         crateName = "cfg-if";
@@ -2390,71 +2290,6 @@ rec {
           "serde" = [ "dep:serde" ];
         };
         resolvedDefaultFeatures = [ "default" "std" ];
-      };
-      "clang-sys" = rec {
-        crateName = "clang-sys";
-        version = "1.9.1";
-        edition = "2021";
-        links = "clang";
-        sha256 = "12kqa3wywpxw3jk7n2dqz9fjm8p0qczx37y0yib3nwc0njkqnyhm";
-        libName = "clang_sys";
-        authors = [
-          "Kyle Mayes <kyle@mayeses.com>"
-        ];
-        dependencies = [
-          {
-            name = "glob";
-            packageId = "glob";
-          }
-          {
-            name = "libc";
-            packageId = "libc";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "libloading";
-            packageId = "libloading";
-            optional = true;
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "glob";
-            packageId = "glob";
-          }
-        ];
-        devDependencies = [
-          {
-            name = "glob";
-            packageId = "glob";
-          }
-        ];
-        features = {
-          "clang_10_0" = [ "clang_9_0" ];
-          "clang_11_0" = [ "clang_10_0" ];
-          "clang_12_0" = [ "clang_11_0" ];
-          "clang_13_0" = [ "clang_12_0" ];
-          "clang_14_0" = [ "clang_13_0" ];
-          "clang_15_0" = [ "clang_14_0" ];
-          "clang_16_0" = [ "clang_15_0" ];
-          "clang_17_0" = [ "clang_16_0" ];
-          "clang_18_0" = [ "clang_17_0" ];
-          "clang_19_0" = [ "clang_18_0" ];
-          "clang_20_0" = [ "clang_19_0" ];
-          "clang_3_6" = [ "clang_3_5" ];
-          "clang_3_7" = [ "clang_3_6" ];
-          "clang_3_8" = [ "clang_3_7" ];
-          "clang_3_9" = [ "clang_3_8" ];
-          "clang_4_0" = [ "clang_3_9" ];
-          "clang_5_0" = [ "clang_4_0" ];
-          "clang_6_0" = [ "clang_5_0" ];
-          "clang_7_0" = [ "clang_6_0" ];
-          "clang_8_0" = [ "clang_7_0" ];
-          "clang_9_0" = [ "clang_8_0" ];
-          "libloading" = [ "dep:libloading" ];
-          "runtime" = [ "libloading" ];
-        };
-        resolvedDefaultFeatures = [ "clang_10_0" "clang_11_0" "clang_3_5" "clang_3_6" "clang_3_7" "clang_3_8" "clang_3_9" "clang_4_0" "clang_5_0" "clang_6_0" "clang_7_0" "clang_8_0" "clang_9_0" "libloading" "runtime" ];
       };
       "clap" = rec {
         crateName = "clap";
@@ -9070,28 +8905,6 @@ rec {
         };
         resolvedDefaultFeatures = [ "default" "std" ];
       };
-      "libloading" = rec {
-        crateName = "libloading";
-        version = "0.8.9";
-        edition = "2015";
-        sha256 = "0mfwxwjwi2cf0plxcd685yxzavlslz7xirss3b9cbrzyk4hv1i6p";
-        authors = [
-          "Simonas Kazlauskas <libloading@kazlauskas.me>"
-        ];
-        dependencies = [
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-            target = { target, features }: (target."unix" or false);
-          }
-          {
-            name = "windows-link";
-            packageId = "windows-link";
-            target = { target, features }: (target."windows" or false);
-          }
-        ];
-
-      };
       "libm" = rec {
         crateName = "libm";
         version = "0.2.16";
@@ -9197,13 +9010,13 @@ rec {
       };
       "llama-cpp-2" = rec {
         crateName = "llama-cpp-2";
-        version = "0.1.161";
+        version = "0.1.162";
         edition = "2021";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/nobodywho-ooo/llama-cpp-rs.git";
-          rev = "22e58741ca94a78abf43ffd1f74763b6945d312f";
-          sha256 = "0jggb8fl8s1aiz1d2rwq6yckq8428f0n3aqcrqa6k0qx8s2fwwpc";
+          rev = "bf4993458c47c3fbe2c0ba07bfa68212480c1208";
+          sha256 = "1lpfzqd930j4xwgm7wx9cz0qzr3q8kys40068xdam34qv6qj7rmc";
         };
         libName = "llama_cpp_2";
         dependencies = [
@@ -9271,21 +9084,17 @@ rec {
       };
       "llama-cpp-sys-2" = rec {
         crateName = "llama-cpp-sys-2";
-        version = "0.1.161";
+        version = "0.1.162";
         edition = "2021";
         links = "llama";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/nobodywho-ooo/llama-cpp-rs.git";
-          rev = "22e58741ca94a78abf43ffd1f74763b6945d312f";
-          sha256 = "0jggb8fl8s1aiz1d2rwq6yckq8428f0n3aqcrqa6k0qx8s2fwwpc";
+          rev = "bf4993458c47c3fbe2c0ba07bfa68212480c1208";
+          sha256 = "1lpfzqd930j4xwgm7wx9cz0qzr3q8kys40068xdam34qv6qj7rmc";
         };
         libName = "llama_cpp_sys_2";
         buildDependencies = [
-          {
-            name = "bindgen";
-            packageId = "bindgen";
-          }
           {
             name = "cc";
             packageId = "cc";
@@ -12800,46 +12609,6 @@ rec {
         };
         resolvedDefaultFeatures = [ "simd" "std" ];
       };
-      "prettyplease" = rec {
-        crateName = "prettyplease";
-        version = "0.2.37";
-        edition = "2021";
-        links = "prettyplease02";
-        sha256 = "0azn11i1kh0byabhsgab6kqs74zyrg69xkirzgqyhz6xmjnsi727";
-        authors = [
-          "David Tolnay <dtolnay@gmail.com>"
-        ];
-        dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "syn";
-            packageId = "syn 2.0.119";
-            usesDefaultFeatures = false;
-            features = [ "full" ];
-          }
-        ];
-        devDependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "syn";
-            packageId = "syn 2.0.119";
-            usesDefaultFeatures = false;
-            features = [ "clone-impls" "extra-traits" "parsing" "printing" "visit-mut" ];
-          }
-        ];
-        features = {
-          "verbatim" = [ "syn/parsing" ];
-        };
-        resolvedDefaultFeatures = [ "verbatim" ];
-      };
       "primal-check" = rec {
         crateName = "primal-check";
         version = "0.3.4";
@@ -15776,25 +15545,7 @@ rec {
           "loom" = [ "dep:loom" ];
         };
       };
-      "shlex 1.3.0" = rec {
-        crateName = "shlex";
-        version = "1.3.0";
-        edition = "2015";
-        sha256 = "0r1y6bv26c1scpxvhg2cabimrmwgbp4p3wy6syj9n0c4s3q2znhg";
-        authors = [
-          "comex <comexk@gmail.com>"
-          "Fenhl <fenhl@fenhl.net>"
-          "Adrian Taylor <adetaylor@chromium.org>"
-          "Alex Touchet <alextouchet@outlook.com>"
-          "Daniel Parks <dp+git@oxidized.org>"
-          "Garrett Berg <googberg@gmail.com>"
-        ];
-        features = {
-          "default" = [ "std" ];
-        };
-        resolvedDefaultFeatures = [ "default" "std" ];
-      };
-      "shlex 2.0.1" = rec {
+      "shlex" = rec {
         crateName = "shlex";
         version = "2.0.1";
         edition = "2018";
@@ -19750,7 +19501,7 @@ rec {
         dependencies = [
           {
             name = "windows-sys";
-            packageId = "windows-sys 0.48.0";
+            packageId = "windows-sys 0.52.0";
             target = { target, features }: (target."windows" or false);
             features = [ "Win32_Foundation" "Win32_Storage_FileSystem" "Win32_System_Console" "Win32_System_SystemInformation" ];
           }
@@ -20197,7 +19948,7 @@ rec {
           "Win32_Web" = [ "Win32" ];
           "Win32_Web_InternetExplorer" = [ "Win32_Web" ];
         };
-        resolvedDefaultFeatures = [ "Win32" "Win32_Foundation" "Win32_Networking" "Win32_Networking_WinSock" "Win32_Security" "Win32_Storage" "Win32_Storage_FileSystem" "Win32_System" "Win32_System_Console" "Win32_System_IO" "Win32_System_Pipes" "Win32_System_SystemInformation" "Win32_System_Threading" "Win32_System_WindowsProgramming" "default" ];
+        resolvedDefaultFeatures = [ "Win32" "Win32_Foundation" "Win32_Networking" "Win32_Networking_WinSock" "Win32_Security" "Win32_Storage" "Win32_Storage_FileSystem" "Win32_System" "Win32_System_IO" "Win32_System_Pipes" "Win32_System_Threading" "Win32_System_WindowsProgramming" "default" ];
       };
       "windows-sys 0.52.0" = rec {
         crateName = "windows-sys";
@@ -20445,7 +20196,7 @@ rec {
           "Win32_Web" = [ "Win32" ];
           "Win32_Web_InternetExplorer" = [ "Win32_Web" ];
         };
-        resolvedDefaultFeatures = [ "Win32" "Win32_Foundation" "Win32_System" "Win32_System_Threading" "default" ];
+        resolvedDefaultFeatures = [ "Win32" "Win32_Foundation" "Win32_Storage" "Win32_Storage_FileSystem" "Win32_System" "Win32_System_Console" "Win32_System_SystemInformation" "Win32_System_Threading" "default" ];
       };
       "windows-sys 0.61.2" = rec {
         crateName = "windows-sys";

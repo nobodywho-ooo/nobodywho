@@ -1,11 +1,22 @@
 use crate::errors::{MemoryDetectionError, MemoryError};
 use crate::host_memory::{self, HostMemory};
+use std::ffi::CStr;
 use std::path::Path;
 use tracing::warn;
+
+/// Matches the tensors holding the experts of a mixture-of-experts model.
+/// This is llama.cpp's `LLM_FFN_EXPS_REGEX`, which its `--cpu-moe` uses.
+pub(crate) const EXPERT_TENSORS: &CStr = c"\\.ffn_(up|down|gate|gate_up)_(ch|)exps";
+
+/// Free VRAM needed for a 2048-token ubatch when the experts are in host memory. Measured
+/// on Gemma 4 26B-A4B: the compute buffer is 2.7 GiB at 2048 tokens and 0.5 GiB at 512.
+const HOST_EXPERTS_BIG_UBATCH_VRAM: u64 = 4 * 1024 * 1024 * 1024;
 
 pub(crate) struct GgufModelInfo {
     pub n_layers: u32,
     pub file_size: u64,
+    /// Size of the tensors matching `EXPERT_TENSORS`, zero if there are none.
+    pub expert_bytes: u64,
 }
 
 pub(crate) struct ModelArchitecture {
@@ -17,6 +28,8 @@ pub(crate) struct ModelArchitecture {
 
 pub struct LoadingPlan {
     pub gpu_layers: u32,
+    /// Keep mixture-of-experts tensors in host memory (the rest goes to the GPU).
+    pub host_experts: bool,
     pub warnings: Vec<String>,
 }
 
@@ -180,10 +193,22 @@ fn read_gguf_model_info(path: &Path) -> Option<GgufModelInfo> {
     // layer 0 stays on CPU and every token requires a CPU<->GPU round-trip,
     // which can degrade performance by 3-30x depending on model size.
     let block_count = find_u32(".block_count")?;
+    let expert_tensors = regex::Regex::new(&EXPERT_TENSORS.to_string_lossy()).ok()?;
+    let expert_bytes = (0..ctx.n_tensors())
+        .filter_map(|i| Some((ctx.tensor_name(i)?, ctx.tensor_size(i)?)))
+        .filter(|(name, _)| expert_tensors.is_match(name))
+        .map(|(_, size)| size as u64)
+        .sum();
     Some(GgufModelInfo {
         n_layers: block_count + 1,
         file_size,
+        expert_bytes,
     })
+}
+
+/// Whether everything but the experts of a mixture-of-experts model fits in `vram_bytes`.
+fn fits_with_host_experts(info: &GgufModelInfo, vram_bytes: u64) -> bool {
+    info.expert_bytes > 0 && info.file_size.saturating_sub(info.expert_bytes) <= vram_bytes
 }
 
 fn estimate_per_layer_bytes(info: &GgufModelInfo) -> u64 {
@@ -209,6 +234,7 @@ pub(crate) fn plan_model_loading(
     if !use_gpu {
         return LoadingPlan {
             gpu_layers: 0,
+            host_experts: false,
             warnings: vec![],
         };
     }
@@ -216,6 +242,7 @@ pub(crate) fn plan_model_loading(
     let Some(info) = read_gguf_model_info(model_path) else {
         return LoadingPlan {
             gpu_layers: u32::MAX,
+            host_experts: false,
             warnings: vec![format!(
                 "Could not parse GGUF metadata from {}. Falling back to full GPU offload.",
                 model_path.display()
@@ -226,6 +253,7 @@ pub(crate) fn plan_model_loading(
     let Some(gpu) = select_best_gpu() else {
         return LoadingPlan {
             gpu_layers: 0,
+            host_experts: false,
             warnings: vec![],
         };
     };
@@ -254,12 +282,29 @@ pub(crate) fn plan_model_loading(
     if per_layer == 0 {
         return LoadingPlan {
             gpu_layers: u32::MAX,
+            host_experts: false,
             warnings: vec![],
         };
     }
 
     let gpu_layers_estimate = (available / per_layer).min(info.n_layers as u64) as u32;
     let min_useful_layers = (info.n_layers as f64 * 0.1).ceil() as u32;
+
+    // A mixture-of-experts model that doesn't fit: keep the experts in host memory and the
+    // rest on the GPU. Few experts run per token, so this beats offloading whole layers.
+    if gpu_layers_estimate < info.n_layers && fits_with_host_experts(&info, available) {
+        return LoadingPlan {
+            gpu_layers: u32::MAX,
+            host_experts: true,
+            warnings: vec![format!(
+                "Model does not fully fit in GPU VRAM ({:.1} GB free, model is {:.1} GB). \
+                 Keeping its experts ({:.1} GB) in host memory, the rest on the GPU.",
+                gpu_free as f64 / 1e9,
+                info.file_size as f64 / 1e9,
+                info.expert_bytes as f64 / 1e9
+            )],
+        };
+    }
 
     let mut warnings = vec![];
 
@@ -274,6 +319,7 @@ pub(crate) fn plan_model_loading(
         ));
         return LoadingPlan {
             gpu_layers: 0,
+            host_experts: false,
             warnings,
         };
     }
@@ -290,6 +336,7 @@ pub(crate) fn plan_model_loading(
 
     LoadingPlan {
         gpu_layers: gpu_layers_estimate,
+        host_experts: false,
         warnings,
     }
 }
@@ -308,9 +355,19 @@ pub struct ContextPlan {
 pub(crate) fn plan_context(
     n_ctx: u32,
     has_projection_model: bool,
+    host_experts: bool,
     arch: ModelArchitecture,
 ) -> Result<ContextPlan, MemoryError> {
-    let n_ubatch = if has_projection_model {
+    let kv_estimate = estimate_kv_cache_bytes(&arch, n_ctx);
+
+    // Host-resident experts are copied to the GPU once per ubatch, so bigger ubatches
+    // amortize the copy (measured on Gemma 4 26B-A4B: 512 -> 2048 is 1.7x faster prefill),
+    // if the GPU has room for the bigger compute buffer.
+    let host_experts_big_ubatch = host_experts
+        && select_best_gpu().is_some_and(|gpu| {
+            device_free(&gpu).saturating_sub(kv_estimate) >= HOST_EXPERTS_BIG_UBATCH_VRAM
+        });
+    let n_ubatch = if has_projection_model || host_experts_big_ubatch {
         n_ctx.min(2048)
     } else {
         n_ctx.min(512)
@@ -336,8 +393,6 @@ pub(crate) fn plan_context(
         Some(gpu) => (device_free(&gpu) + cpu_free, device_free(&gpu) as f64 / 1e9),
         None => (cpu_free, cpu_free as f64 / 1e9),
     };
-
-    let kv_estimate = estimate_kv_cache_bytes(&arch, n_ctx);
 
     if kv_estimate > total_available {
         let max_n_ctx = (total_available * n_ctx as u64 / kv_estimate) as u32;
@@ -375,6 +430,37 @@ mod tests {
             total_bytes: total,
             shares_host_memory,
         }
+    }
+
+    #[test]
+    fn expert_tensor_pattern_matches_only_experts() {
+        let pattern = regex::Regex::new(&EXPERT_TENSORS.to_string_lossy()).unwrap();
+        let experts = [
+            "blk.0.ffn_gate_exps.weight",
+            "blk.12.ffn_gate_up_exps.weight",
+            "blk.3.ffn_down_exps.weight",
+            "blk.7.ffn_up_chexps.weight",
+        ];
+        let others = [
+            "blk.0.ffn_gate_inp.weight",
+            "blk.0.ffn_up_shexp.weight",
+            "blk.0.ffn_down.weight",
+            "blk.0.attn_q.weight",
+        ];
+        assert!(experts.iter().all(|name| pattern.is_match(name)));
+        assert!(!others.iter().any(|name| pattern.is_match(name)));
+    }
+
+    #[test]
+    fn keeps_experts_in_host_memory_only_if_the_rest_fits() {
+        let info = |expert_bytes| GgufModelInfo {
+            n_layers: 31,
+            file_size: 14 * GIB,
+            expert_bytes,
+        };
+        assert!(fits_with_host_experts(&info(12 * GIB), 2 * GIB));
+        assert!(!fits_with_host_experts(&info(12 * GIB), GIB));
+        assert!(!fits_with_host_experts(&info(0), 16 * GIB));
     }
 
     #[test]
