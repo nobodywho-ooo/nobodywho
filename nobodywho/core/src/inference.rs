@@ -271,6 +271,7 @@ impl<'a> InferenceEngine<'a> {
         let ctx_plan = memory::plan_context(
             std::cmp::min(n_ctx, model.language_model.n_ctx_train()),
             model.projection_model.is_some(),
+            model.host_experts,
             memory::ModelArchitecture {
                 n_layers: model.language_model.n_layer(),
                 n_embd: model.language_model.n_embd() as u32,

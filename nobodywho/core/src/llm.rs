@@ -37,6 +37,8 @@ pub struct Model {
     pub(crate) language_model: LlamaModel,
     pub(crate) projection_model: Option<Mutex<ProjectionModel>>,
     pub(crate) draft_model: Option<DraftModel>,
+    /// The experts of this mixture-of-experts model were kept in host memory.
+    pub(crate) host_experts: bool,
 }
 
 #[derive(Debug)]
@@ -232,7 +234,12 @@ pub fn get_model_cancellable(
         })?;
     }
 
-    let model_params = pin!(model_params);
+    let mut model_params = pin!(model_params);
+    if loading_plan.host_experts {
+        model_params
+            .as_mut()
+            .add_cpu_buft_override(memory::EXPERT_TENSORS);
+    }
     let load_span = info_span!("model_load", path = %real_model_path.display());
     let _guard = load_span.enter();
 
@@ -299,6 +306,7 @@ pub fn get_model_cancellable(
         language_model,
         projection_model,
         draft_model,
+        host_experts: loading_plan.host_experts,
     })
 }
 
