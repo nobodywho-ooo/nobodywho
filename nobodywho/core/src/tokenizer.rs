@@ -479,14 +479,23 @@ impl<'a> Tokenizer<'a> {
         text.split(media_marker.as_str())
             .enumerate()
             .map(|(idx, split)| {
-                TokenizerChunk::new_text(self.model.vocab().tokenize(
+                let vocab = self.model.vocab();
+                let tokens = vocab.tokenize(
                     split.as_bytes(),
                     // Add a BOS token to the first chunk.
                     // FIXME(madsmtm): This seems brittle, we should possibly
                     // add the token ourselves?
                     idx == 0,
                     true,
-                ))
+                );
+                // Templates that render `bos_token` themselves (e.g. Gemma) would get a second one.
+                let bos = vocab.bos();
+                let doubled = tokens.len() >= 2 && tokens[0] == bos && tokens[1] == bos;
+                TokenizerChunk::new_text(if doubled {
+                    tokens[1..].to_vec()
+                } else {
+                    tokens
+                })
             })
             .collect::<Vec<TokenizerChunk>>()
     }
@@ -539,6 +548,26 @@ impl<'a> Tokenizer<'a> {
 mod tests {
     use super::*;
     use llama_cpp_2::mtmd::MtmdInputChunks;
+
+    /// Templates that render the BOS token themselves (e.g. Gemma) must not get a second one.
+    #[test]
+    fn test_single_bos_when_template_renders_it() {
+        let Some(model) = crate::test_utils::load_model_from_env("TEST_VISION_MODEL", None) else {
+            return;
+        };
+        let vocab = model.language_model.vocab();
+        let bos = vocab.bos();
+        let piece = vocab.token_to_piece(bos, true, None);
+        let rendered = format!("{}hello", String::from_utf8_lossy(&piece));
+        let chunks = Tokenizer::new(&model.language_model, None)
+            .tokenize(rendered, vec![])
+            .unwrap();
+        let Some(TokenizerChunk::Text(tokens, _)) = chunks.iter().next() else {
+            panic!("expected a text chunk");
+        };
+        assert_eq!(tokens[0], bos);
+        assert_ne!(tokens[1], bos);
+    }
 
     // Test helper functions to create chunks without needing full model/MTMD context
 
