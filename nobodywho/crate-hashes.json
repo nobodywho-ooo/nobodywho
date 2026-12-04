@@ -1,4 +1,4 @@
 {
-  "git+https://github.com/nobodywho-ooo/llama-cpp-rs.git?branch=gguf-tensor-info#llama-cpp-2@0.1.162": "1lpfzqd930j4xwgm7wx9cz0qzr3q8kys40068xdam34qv6qj7rmc",
-  "git+https://github.com/nobodywho-ooo/llama-cpp-rs.git?branch=gguf-tensor-info#llama-cpp-sys-2@0.1.162": "1lpfzqd930j4xwgm7wx9cz0qzr3q8kys40068xdam34qv6qj7rmc"
+  "llama-cpp-2 0.1.162 (git+https://github.com/nobodywho-ooo/llama-cpp-rs.git?branch=update-llama-cpp-v1.1.1#2c66c8dfefee534b4ded4ae980de76de3dd9d909)": "0bdd55wj71ynlg7wg7wh4qfvaw5khlkzfj09ilkpchrjchn2pa0v",
+  "llama-cpp-sys-2 0.1.162 (git+https://github.com/nobodywho-ooo/llama-cpp-rs.git?branch=update-llama-cpp-v1.1.1#2c66c8dfefee534b4ded4ae980de76de3dd9d909)": "0bdd55wj71ynlg7wg7wh4qfvaw5khlkzfj09ilkpchrjchn2pa0v"
 }
