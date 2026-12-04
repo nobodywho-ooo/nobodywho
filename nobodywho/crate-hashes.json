@@ -1,4 +1,4 @@
 {
-  "git+https://github.com/nobodywho-ooo/llama-cpp-rs.git?branch=lfm-support-hack#llama-cpp-2@0.1.161": "0jggb8fl8s1aiz1d2rwq6yckq8428f0n3aqcrqa6k0qx8s2fwwpc",
-  "git+https://github.com/nobodywho-ooo/llama-cpp-rs.git?branch=lfm-support-hack#llama-cpp-sys-2@0.1.161": "0jggb8fl8s1aiz1d2rwq6yckq8428f0n3aqcrqa6k0qx8s2fwwpc"
+  "llama-cpp-2 0.1.162 (git+https://github.com/nobodywho-ooo/llama-cpp-rs.git?branch=update-llama-cpp-v1.1.1#2c66c8dfefee534b4ded4ae980de76de3dd9d909)": "0bdd55wj71ynlg7wg7wh4qfvaw5khlkzfj09ilkpchrjchn2pa0v",
+  "llama-cpp-sys-2 0.1.162 (git+https://github.com/nobodywho-ooo/llama-cpp-rs.git?branch=update-llama-cpp-v1.1.1#2c66c8dfefee534b4ded4ae980de76de3dd9d909)": "0bdd55wj71ynlg7wg7wh4qfvaw5khlkzfj09ilkpchrjchn2pa0v"
 }
