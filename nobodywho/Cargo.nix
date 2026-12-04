@@ -13,6 +13,18 @@
 , defaultCrateOverrides ? pkgs.defaultCrateOverrides
   # The features to enable for the root_crate or the workspace_members.
 , rootFeatures ? [ "default" ]
+  # How the features of dependencies are unified between workspace members:
+  # "package": separately for each workspace member's build, like
+  #   `cargo build -p <member>`.
+  # "workspace": across all workspace members, so that their builds share one
+  #   build of each dependency (and their test builds another one), like
+  #   cargo's `resolver.feature-unification = "workspace"`.
+, featureUnification ? "package"
+  # Cargo's feature resolver version: "1", "2" or "3", read from Cargo.toml
+  # (`resolver`, else implied by the edition). "2" and "3" resolve the features
+  # of build dependencies, proc-macros and their dependencies separately from
+  # those of the crates built for the target, "1" merges them.
+, resolverVersion ? "2"
   # If true, throw errors instead of issueing deprecation warnings.
 , strictDeprecation ? false
   # Elements to add to the `-C target-feature=` argument passed to `rustc`
@@ -23,13 +35,25 @@
   # Use this for custom cfg flags that are passed via rustcflags but need to
   # be known at Nix evaluation time for dependency resolution.
   # Example: { tracing_unstable = true; } for crates using cfg(tracing_unstable).
+  # It also overrides the attributes derived from the platform, e.g.
+  # { has_atomic = [ "8" "16" "32" "ptr" ]; } for cfg(target_has_atomic = "...").
 , extraTargetFlags ? {}
   # Whether to perform release builds: longer compile times, faster binaries.
 , release ? true
-  # Additional crate2nix configuration if it exists.
+  # Additional `buildRustCrate` arguments for every crate, e.g.
+  # `{ extraRustcOpts = [ "-C" "debuginfo=1" ]; }`, or a function from the
+  # `buildRustCrate` arguments of a crate to such an attribute set. Flags and
+  # inputs (`extraRustcOpts`, `extraRustcOptsForBuildRs`, `extraLinkFlags`,
+  # `buildInputs`, `nativeBuildInputs`, `propagatedBuildInputs`) are appended
+  # to the crate's, other values replace them. Applied before
+  # `defaultCrateOverrides`. Defaults to the contents of ./crate-config.nix
+  # next to this file if it exists, called with `pkgs.callPackage` if it is a
+  # function. See https://nix-community.github.io/crate2nix/30_building/35_crate_config/
 , crateConfig
   ? if builtins.pathExists ./crate-config.nix
-    then pkgs.callPackage ./crate-config.nix {}
+    then
+      let config = import ./crate-config.nix;
+      in if lib.isFunction config then pkgs.callPackage ./crate-config.nix {} else config
     else {}
 }:
 
@@ -148,12 +172,41 @@ rec {
 
 
   # A derivation that joins the outputs of all workspace members together.
-  allWorkspaceMembers = pkgs.symlinkJoin {
+  #
+  # `allWorkspaceMembers.members."${crateName}"` is the derivation of a single
+  # member, identical to workspaceMembers."${crateName}".build. All members
+  # share the derivations of the crates they have in common, which makes
+  # evaluating many members much cheaper than evaluating each `.build`:
+  #
+  # * With featureUnification = "workspace", all members' builds share one
+  #   lazily memoized crate table anyway (`internal.workspaceBuiltRustCrates`).
+  # * Otherwise `internal.builtRustCratesForRoots` resolves the features of
+  #   all members and instantiates each distinct crate once; evaluating any
+  #   one member then resolves the dependency graphs of all of them.
+  #
+  # Members use `rootFeatures`; there is no per-member `.override`.
+  allWorkspaceMembers =
+    let
+      members =
+        let
+          builtByPackageId =
+            if featureUnification == "workspace" then
+              internal.workspaceBuiltRustCrates.build.crates
+            else
+              internal.builtRustCratesForRoots {
+                packageIds = builtins.map (m: m.packageId) (builtins.attrValues workspaceMembers);
+                features = rootFeatures;
+                buildRustCrateForPkgsFunc = internal.buildRustCrateForPkgsWithOverrides defaultCrateOverrides;
+                runTests = false;
+              };
+        in
+        builtins.mapAttrs (_: m: builtByPackageId.${m.packageId}) workspaceMembers;
+    in
+    pkgs.symlinkJoin {
       name = "all-workspace-members";
-      paths =
-        let members = builtins.attrValues workspaceMembers;
-        in builtins.map (m: m.build) members;
-  };
+      paths = builtins.attrValues members;
+      passthru = { inherit members; };
+    };
 
   #
   # "internal" ("private") attributes that may change in every new version of crate2nix.
@@ -175,6 +228,7 @@ rec {
         crateName = "addr2line";
         version = "0.25.1";
         edition = "2018";
+        readme = "README.md";
         crateBin = [];
         sha256 = "0jwb96gv17vdr29hbzi0ha5q6jkpgjyn7rjlg5nis65k41rk0p8v";
         dependencies = [
@@ -205,6 +259,7 @@ rec {
         crateName = "adler2";
         version = "2.0.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1ymy18s9hs7ya1pjc9864l30wk8p2qfqdi7mhhcc5nfakxbij09j";
         authors = [
           "Jonas Schievink <jonasschievink@gmail.com>"
@@ -220,6 +275,7 @@ rec {
         crateName = "ahash";
         version = "0.8.12";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0xbsp9rlm5ki017c0w6ay8kjwinwm8knjncci95mii30rmwz25as";
         authors = [
           "Tom Kaitchuck <Tom.Kaitchuck@gmail.com>"
@@ -274,6 +330,7 @@ rec {
         crateName = "aho-corasick";
         version = "1.1.5";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1fhjkp2nbs7gg4y1b68hpc8028rpax8aiscfh9b60q78m4pn90n9";
         libName = "aho_corasick";
         authors = [
@@ -299,6 +356,7 @@ rec {
         crateName = "allo-isolate";
         version = "0.1.27";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0l257kzsghll86c7sfwylbxpx83yfq90xv5vdll1gh3491m3b7j4";
         libName = "allo_isolate";
         authors = [
@@ -326,6 +384,7 @@ rec {
           "backtrace" = [ "dep:backtrace" ];
           "catch-unwind" = [ "pin-project" ];
           "chrono" = [ "dep:chrono" ];
+          "default" = [ ];
           "pin-project" = [ "dep:pin-project" ];
           "uuid" = [ "dep:uuid" ];
         };
@@ -335,6 +394,7 @@ rec {
         crateName = "allocator-api2";
         version = "0.2.21";
         edition = "2018";
+        readme = "README.md";
         sha256 = "08zrzs022xwndihvzdn78yqarv2b9696y67i6h78nla3ww87jgb8";
         libName = "allocator_api2";
         authors = [
@@ -351,6 +411,7 @@ rec {
         crateName = "android_log-sys";
         version = "0.3.2";
         edition = "2015";
+        readme = "README.md";
         sha256 = "13ag7m64w54zqixnfs4cxf6b6zpixvcq2h995sa65g32yly1lll4";
         libName = "android_log_sys";
         authors = [
@@ -362,6 +423,7 @@ rec {
         crateName = "android_logger";
         version = "0.15.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "18w8pp2mlna8dvxczq1g6xlqdmgbjm2gni5zy6hpvq2bs10f9d6v";
         authors = [
           "The android_logger Developers"
@@ -391,6 +453,7 @@ rec {
         crateName = "android_system_properties";
         version = "0.1.6";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1g3z4ga15a9022vbgi31qqyb7pgk23saq7xfarn6yslpr54ic8mf";
         authors = [
           "Nicolas Silva <nical@fastmail.com>"
@@ -407,6 +470,7 @@ rec {
         crateName = "anstream";
         version = "1.0.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "13d2bj0xfg012s4rmq44zc8zgy1q8k9yp7yhvfnarscnmwpj2jl2";
         dependencies = [
           {
@@ -452,6 +516,7 @@ rec {
         crateName = "anstyle";
         version = "1.0.14";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0030szmgj51fxkic1hpakxxgappxzwm6m154a3gfml83lq63l2wl";
         features = {
           "default" = [ "std" ];
@@ -462,6 +527,7 @@ rec {
         crateName = "anstyle-parse";
         version = "1.0.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "03hkv2690s0crssbnmfkr76kw1k7ah2i6s5amdy9yca2n8w7zkjj";
         libName = "anstyle_parse";
         dependencies = [
@@ -482,6 +548,7 @@ rec {
         crateName = "anstyle-query";
         version = "1.1.5";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1p6shfpnbghs6jsa0vnqd8bb8gd7pjd0jr7w0j8jikakzmr8zi20";
         libName = "anstyle_query";
         dependencies = [
@@ -498,6 +565,7 @@ rec {
         crateName = "anstyle-wincon";
         version = "3.0.11";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0zblannm70sk3xny337mz7c6d8q8i24vhbqi42ld8v7q1wjnl7i9";
         libName = "anstyle_wincon";
         dependencies = [
@@ -523,6 +591,7 @@ rec {
         crateName = "anyhow";
         version = "1.0.104";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0w34jjcm02p5g9kvsjr1dvpw0zs2fi7igi6nr414fkm5gz85w2ik";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
@@ -536,6 +605,7 @@ rec {
         crateName = "arc-swap";
         version = "1.9.3";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0vmfc2wjnn7gyjfawvnq6a5pxsbiq1rbzzmra0p6969vv6rn429q";
         libName = "arc_swap";
         authors = [
@@ -556,6 +626,7 @@ rec {
         crateName = "arrayvec";
         version = "0.7.8";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0mmd8lrijbvg1qp4c5zis5dq41a3mjv2rb6bxkyj9kwaw2k6gyyk";
         authors = [
           "bluss"
@@ -572,6 +643,7 @@ rec {
         crateName = "askama";
         version = "0.14.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1i3m3dzshx46v94w24chl6xg7xjyf350gqzzyijy46vp9f3n6lzp";
         dependencies = [
           {
@@ -621,6 +693,7 @@ rec {
         crateName = "askama_derive";
         version = "0.14.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0kx9sfych8m7cswcs75jhq0cy9pqn7iah1w4lvl8hc781wh9g4qj";
         procMacro = true;
         dependencies = [
@@ -689,6 +762,7 @@ rec {
         crateName = "askama_parser";
         version = "0.14.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0n235ljbvbvlhwr54s675x1z6lgbjmzrfrq1c8rg5snmncq5dayn";
         dependencies = [
           {
@@ -719,6 +793,7 @@ rec {
         crateName = "async-trait";
         version = "0.1.92";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0rqn5iga1hlv2lm8xzav1zhar46jb4dvx89i6kfv93kb53maxxl2";
         procMacro = true;
         libName = "async_trait";
@@ -747,6 +822,7 @@ rec {
         crateName = "atomic";
         version = "0.5.3";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1fhc6ayg4d5vw1cibqwff15d45fc5448zg9i3drk42k5phsdp6y5";
         authors = [
           "Amanieu d'Antras <amanieu@gmail.com>"
@@ -760,6 +836,7 @@ rec {
         crateName = "atomic-polyfill";
         version = "1.0.3";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1x00ndablb89zvbr8m03cgjzgajg86fqn8pgz85yy2gy1pivrwlc";
         libName = "atomic_polyfill";
         authors = [
@@ -777,6 +854,7 @@ rec {
         crateName = "atomic-waker";
         version = "1.1.2";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1h5av1lw56m0jf0fd3bchxq8a30xv0b4wv8s4zkp4s0i7mfvs18m";
         libName = "atomic_waker";
         authors = [
@@ -791,6 +869,7 @@ rec {
         crateName = "attribute-derive";
         version = "0.10.5";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0xrda20ywq8z44smy1gb90x1731bjlpcr1y15k6509lgvkfjr0q5";
         libName = "attribute_derive";
         dependencies = [
@@ -838,6 +917,7 @@ rec {
         crateName = "attribute-derive-macro";
         version = "0.10.5";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0qgbdcxqbnyqfjwka8splgsb8papzbk8bj79wb9wa1fh9fyxnz0a";
         procMacro = true;
         libName = "attribute_derive_macro";
@@ -882,6 +962,7 @@ rec {
         crateName = "autocfg";
         version = "1.5.1";
         edition = "2015";
+        readme = "README.md";
         sha256 = "0lqasy5i30flcgih1b50kvsk6z32g09r1q4ql7q81pj6228jy0zj";
         authors = [
           "Josh Stone <cuviper@gmail.com>"
@@ -892,6 +973,7 @@ rec {
         crateName = "axum";
         version = "0.8.9";
         edition = "2021";
+        readme = "README.md";
         sha256 = "146df5x8dhczm1sp939gr3839220wl6rxc1k65bzc450z72ridii";
         dependencies = [
           {
@@ -1062,6 +1144,7 @@ rec {
         crateName = "axum-core";
         version = "0.5.6";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1lcjhxysnbc64rh21ag9m9fpiryd1iwcdh9mwxz1yadiswqqziq8";
         libName = "axum_core";
         dependencies = [
@@ -1122,6 +1205,7 @@ rec {
         crateName = "backtrace";
         version = "0.3.76";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1mibx75x4jf6wz7qjifynld3hpw3vq6sy3d3c9y5s88sg59ihlxv";
         authors = [
           "The Rust Project Developers"
@@ -1179,6 +1263,7 @@ rec {
         crateName = "backtrace-ext";
         version = "0.2.1";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0l4xacjnx4jrn9k14xbs2swks018mviq03sp7c1gn62apviywysk";
         libName = "backtrace_ext";
         dependencies = [
@@ -1193,6 +1278,7 @@ rec {
         crateName = "base64";
         version = "0.13.1";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1s494mqmzjb766fy1kqlccgfg2sdcjb6hzbvzqv2jw65fdi5h6wy";
         authors = [
           "Alice Maz <alice@alicemaz.com>"
@@ -1207,6 +1293,7 @@ rec {
         crateName = "base64";
         version = "0.23.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "19cdw4vh3d8qndbxjmbf6ddvmpicyddg704b4fjxjlchz7ncs1xc";
         authors = [
           "Marshall Pierce <marshall@mpierce.org>"
@@ -1221,6 +1308,7 @@ rec {
         crateName = "bashkit";
         version = "0.18.2";
         edition = "2024";
+        readme = "README.md";
         sha256 = "1l0fwj9anb0yypkr7sq74h5vckhb7crvlzmhxbfz9n2d01nl3yiw";
         authors = [
           "Mykhailo Chalyi <mike@chaliy.name>"
@@ -1396,6 +1484,7 @@ rec {
         crateName = "basic-toml";
         version = "0.1.10";
         edition = "2021";
+        readme = "README.md";
         sha256 = "12hp59jl28kk229q4sqx6v4fc9p66v8i2byi0vlc9922h9g6fqms";
         libName = "basic_toml";
         authors = [
@@ -1421,6 +1510,7 @@ rec {
         crateName = "bigdecimal";
         version = "0.4.11";
         edition = "2015";
+        readme = "README.md";
         sha256 = "0ls69lmy7gs923a9vgpc16j0kxdy2b863pli97zgrpzlrgcg78wg";
         authors = [
           "Andrew Kubera"
@@ -1465,6 +1555,7 @@ rec {
         crateName = "bit-set";
         version = "0.5.3";
         edition = "2015";
+        readme = "README.md";
         sha256 = "1wcm9vxi00ma4rcxkl3pzzjli6ihrpn9cfdi0c5b4cvga2mxs007";
         libName = "bit_set";
         authors = [
@@ -1487,6 +1578,7 @@ rec {
         crateName = "bit-set";
         version = "0.8.0";
         edition = "2015";
+        readme = "README.md";
         sha256 = "18riaa10s6n59n39vix0cr7l2dgwdhcpbcm97x1xbyfp1q47x008";
         libName = "bit_set";
         authors = [
@@ -1510,6 +1602,7 @@ rec {
         crateName = "bit-vec";
         version = "0.6.3";
         edition = "2015";
+        readme = "README.md";
         sha256 = "1ywqjnv60cdh1slhz67psnp422md6jdliji6alq0gmly2xm9p7rl";
         libName = "bit_vec";
         authors = [
@@ -1527,6 +1620,7 @@ rec {
         crateName = "bit-vec";
         version = "0.8.0";
         edition = "2015";
+        readme = "README.md";
         sha256 = "1xxa1s2cj291r7k1whbxq840jxvmdsq9xgh7bvrxl46m80fllxjy";
         libName = "bit_vec";
         authors = [
@@ -1548,6 +1642,7 @@ rec {
         crateName = "bit_field";
         version = "0.10.3";
         edition = "2015";
+        readme = "README.md";
         sha256 = "1ikhbph4ap4w692c33r8bbv6yd2qxm1q3f64845grp1s6b3l0jqy";
         authors = [
           "Philipp Oppermann <dev@phil-opp.com>"
@@ -1558,6 +1653,7 @@ rec {
         crateName = "bitflags";
         version = "1.3.2";
         edition = "2018";
+        readme = "README.md";
         sha256 = "12ki6w8gn1ldq7yz9y680llwk5gmrhrzszaa17g1sbrw2r2qvwxy";
         authors = [
           "The Rust Project Developers"
@@ -1565,6 +1661,7 @@ rec {
         features = {
           "compiler_builtins" = [ "dep:compiler_builtins" ];
           "core" = [ "dep:core" ];
+          "default" = [ ];
           "rustc-dep-of-std" = [ "core" "compiler_builtins" ];
         };
         resolvedDefaultFeatures = [ "default" ];
@@ -1573,6 +1670,7 @@ rec {
         crateName = "bitflags";
         version = "2.13.2";
         edition = "2021";
+        readme = "README.md";
         sha256 = "01hbgjwvid66850fzi76mvn5f2bqycx6sf165ng1kfjqq9bl1v9x";
         authors = [
           "The Rust Project Developers"
@@ -1589,6 +1687,7 @@ rec {
         crateName = "bitvec";
         version = "1.1.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0dqq44v9877q0xbl4g6aaaf3xhh3m1ca7ag0iy4l17ap5k8w7knx";
         dependencies = [
           {
@@ -1621,6 +1720,7 @@ rec {
         crateName = "block-buffer";
         version = "0.10.4";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0w9sa2ypmrsqqvc20nhwr75wbb5cjr4kkyhpjm1z1lv2kdicfy1h";
         libName = "block_buffer";
         authors = [
@@ -1638,6 +1738,7 @@ rec {
         crateName = "block-buffer";
         version = "0.12.1";
         edition = "2024";
+        readme = "README.md";
         sha256 = "1ak0cvmxz3yifqmzv6aba9606brsz7d5g3piv5xdcvjsx7dwgxnj";
         libName = "block_buffer";
         authors = [
@@ -1657,6 +1758,7 @@ rec {
         crateName = "borrow-or-share";
         version = "0.2.4";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0v0nygw2hbzpbzj7lgk5fnvzxssnh1asnm98ii652x0qmm73c2yw";
         libName = "borrow_or_share";
         authors = [
@@ -1672,6 +1774,7 @@ rec {
         crateName = "bstr";
         version = "1.13.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0pxyrnp8nb2iwcbadzird7xr2awrbjzi2jwqx47f4i22q531pcvb";
         authors = [
           "Andrew Gallant <jamslam@gmail.com>"
@@ -1709,6 +1812,7 @@ rec {
         crateName = "build-target";
         version = "0.4.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0aw3jmw6srp7l4ph75pvp39af9vnhai5cd3rpayrzamvmfxk68c3";
         libName = "build_target";
         authors = [
@@ -1720,6 +1824,7 @@ rec {
         crateName = "bumpalo";
         version = "3.20.3";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0jc6va3nwcqikm7chnpdv1s87my3gs2j7g1sc7g3k91brg3arxbj";
         authors = [
           "Nick Fitzgerald <fitzgen@gmail.com>"
@@ -1727,6 +1832,7 @@ rec {
         features = {
           "allocator-api2" = [ "dep:allocator-api2" ];
           "bench_allocator_api" = [ "allocator_api" "blink-alloc/nightly" ];
+          "default" = [ ];
           "serde" = [ "dep:serde" ];
         };
         resolvedDefaultFeatures = [ "default" ];
@@ -1735,6 +1841,7 @@ rec {
         crateName = "bytecount";
         version = "0.6.9";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0pinq0n8zza8qr2lyc3yf17k963129kdbf0bwnmvdk1bpvh14n0p";
         authors = [
           "Andre Bogus <bogusandre@gmail.de>"
@@ -1748,6 +1855,7 @@ rec {
         crateName = "bytemuck";
         version = "1.25.2";
         edition = "2018";
+        readme = "README.md";
         sha256 = "15rp2m7j7kq22s76cbjwmrkd5r8lvacnm0mnrj013cnzka22x0wm";
         authors = [
           "Lokathor <zefria@gmail.com>"
@@ -1767,6 +1875,7 @@ rec {
         crateName = "bytemuck_derive";
         version = "1.12.1";
         edition = "2018";
+        readme = "README.md";
         sha256 = "17379imphax0d85jzkc50acw746mw89hjbrxqxlw1wmnhxjqj7va";
         procMacro = true;
         authors = [
@@ -1792,6 +1901,7 @@ rec {
         crateName = "byteorder";
         version = "1.5.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0jzncxyf404mwqdbspihyzpkndfgda450l0893pz5xj685cg5l0z";
         authors = [
           "Andrew Gallant <jamslam@gmail.com>"
@@ -1805,6 +1915,7 @@ rec {
         crateName = "bytes";
         version = "1.12.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "017z19dpg4f942h051m7bpnzcgng042hhcpd7bmg7bjjqd42lrgw";
         authors = [
           "Carl Lerche <me@carllerche.com>"
@@ -1821,6 +1932,7 @@ rec {
         crateName = "bzip2";
         version = "0.6.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0v1lgjxy944fdvsl97wmqs7f288crv7xddalk6y82jpk4jn3z9gk";
         dependencies = [
           {
@@ -1842,6 +1954,7 @@ rec {
         crateName = "camino";
         version = "1.2.6";
         edition = "2021";
+        readme = "README.md";
         sha256 = "14g55g2pn08yb29rqq8nqdbp4cial62x1bn87jga652c9c7d7fmv";
         authors = [
           "Without Boats <saoirse@without.boats>"
@@ -1866,6 +1979,7 @@ rec {
         crateName = "cargo-platform";
         version = "0.1.9";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1sinpmqjdk3q9llbmxr0h0nyvqrif1r5qs34l000z73b024z2np3";
         libName = "cargo_platform";
         dependencies = [
@@ -1880,6 +1994,7 @@ rec {
         crateName = "cargo_metadata";
         version = "0.14.2";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1yl1y40vby9cas4dlfc44szrbl4m4z3pahv3p6ckdqp8ksfv1jsa";
         authors = [
           "Oliver Schneider <git-spam-no-reply9815368754983@oli-obk.de>"
@@ -1912,6 +2027,7 @@ rec {
         ];
         features = {
           "builder" = [ "derive_builder" ];
+          "default" = [ ];
           "derive_builder" = [ "dep:derive_builder" ];
         };
         resolvedDefaultFeatures = [ "default" ];
@@ -1920,6 +2036,7 @@ rec {
         crateName = "cargo_metadata";
         version = "0.19.2";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1fkr8jp6vhva4kc3rhx13yrnl8g3zch463j20vbwa9scxlabcpnx";
         authors = [
           "Oliver Schneider <git-spam-no-reply9815368754983@oli-obk.de>"
@@ -1956,6 +2073,7 @@ rec {
         ];
         features = {
           "builder" = [ "derive_builder" ];
+          "default" = [ ];
           "derive_builder" = [ "dep:derive_builder" ];
         };
         resolvedDefaultFeatures = [ "default" ];
@@ -1964,6 +2082,7 @@ rec {
         crateName = "cargo_toml";
         version = "0.21.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0wp4qa1f6iwm149i61ng4njddhh40mxszbb0j2w73gryvglizgaz";
         libPath = "src/cargo_toml.rs";
         authors = [
@@ -1987,6 +2106,7 @@ rec {
         crateName = "castaway";
         version = "0.2.4";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0nn5his5f8q20nkyg1nwb40xc19a08yaj4y76a8q2y3mdsmm3ify";
         authors = [
           "Stephen M. Coakley <me@stephencoakley.com>"
@@ -2007,6 +2127,7 @@ rec {
         crateName = "cbindgen";
         version = "0.28.0";
         edition = "2018";
+        readme = "README.md";
         crateBin = [];
         sha256 = "1zyiaifg6mcd4wwhhbxk8adzhph6qz4wxzgagvg3ijp95j58dpga";
         authors = [
@@ -2070,6 +2191,7 @@ rec {
         crateName = "cc";
         version = "1.9.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1pz4mvzdqmskrkiyp7hzvmqfnfqnx92a764y5zmlj975r1xgcyw7";
         dependencies = [
           {
@@ -2103,6 +2225,7 @@ rec {
         crateName = "cfg-if";
         version = "1.0.5";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0026j56901nzjraap3da0a8njw42j66zcxnn6s2s9aa5bcblhxjf";
         libName = "cfg_if";
         authors = [
@@ -2117,6 +2240,7 @@ rec {
         crateName = "chacha20";
         version = "0.10.2";
         edition = "2024";
+        readme = "README.md";
         sha256 = "01hvvbgdmqkcgs2s4f12s9wa5h2gbq05rqvypv61azlwd55mxhv5";
         authors = [
           "RustCrypto Developers"
@@ -2152,6 +2276,7 @@ rec {
         crateName = "char_str";
         version = "0.0.2";
         edition = "2024";
+        readme = "README.md";
         sha256 = "1ksv8mmc2bcqz3imxqfzyjpi45qp0w22c1qdkl3bp3m1dipsassp";
         authors = [
           "Charlie Marsh <charlie.r.marsh@gmail.com>"
@@ -2192,6 +2317,7 @@ rec {
         crateName = "chrono";
         version = "0.4.45";
         edition = "2021";
+        readme = "README.md";
         sha256 = "09rkcgk6is2sdhqs9142zv8xqnj8ryx8m9hknllqwyv9wxi9x9qs";
         dependencies = [
           {
@@ -2259,6 +2385,7 @@ rec {
         crateName = "chrono-tz";
         version = "0.10.4";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1hr6rmdvqwgk748g2f69mnk97fzhdkfzaczvdn0wz4pdjy2rl4x6";
         libName = "chrono_tz";
         dependencies = [
@@ -2295,6 +2422,7 @@ rec {
         crateName = "clap";
         version = "4.6.7";
         edition = "2024";
+        readme = "README.md";
         crateBin = [];
         sha256 = "0il98y2rfw75984ck59znd4n592p07bxz8yy3a9blddb02rpd25a";
         dependencies = [
@@ -2337,6 +2465,7 @@ rec {
         crateName = "clap_builder";
         version = "4.6.7";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0kbhai5rv1vj9r4np52g2b9fmhvy3y82digs9v40c57bgbxrf1zc";
         dependencies = [
           {
@@ -2376,6 +2505,7 @@ rec {
         crateName = "clap_derive";
         version = "4.6.7";
         edition = "2024";
+        readme = "README.md";
         sha256 = "1q36bgbkfb9rdz7jcvd0ffv0wwlyw0lg3z6iwdcybm0mjjvm3izr";
         procMacro = true;
         dependencies = [
@@ -2398,6 +2528,7 @@ rec {
           }
         ];
         features = {
+          "default" = [ ];
           "raw-deprecated" = [ "deprecated" ];
           "unstable-markdown" = [ "dep:pulldown-cmark" "dep:anstyle" ];
           "unstable-v5" = [ "deprecated" ];
@@ -2408,6 +2539,7 @@ rec {
         crateName = "clap_lex";
         version = "1.1.1";
         edition = "2024";
+        readme = "README.md";
         sha256 = "11k4m4ngn39iz39lnq6nn6kyxzp62mnm1d86qfad3q0vlk33n4qw";
 
       };
@@ -2415,6 +2547,7 @@ rec {
         crateName = "cmake";
         version = "0.1.58";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0y06zxw5sv1p5vvpp5rz1qwbrq7ccawrl09nqy5ahx1a5418mxy0";
         authors = [
           "Alex Crichton <alex@alexcrichton.com>"
@@ -2431,6 +2564,7 @@ rec {
         crateName = "cmov";
         version = "0.5.4";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0yh22sqdvcdrfbhvnja4kaq5dyklpb4s70w5r6rplfdw4jna17hc";
         authors = [
           "RustCrypto Developers"
@@ -2441,6 +2575,7 @@ rec {
         crateName = "cobs";
         version = "0.3.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "18f0kxxa1fqb8pz2dxwssnhsrvhrs5j4p8xllgin5d7h36sn3a8g";
         authors = [
           "Allen Welkie <>"
@@ -2465,6 +2600,7 @@ rec {
         crateName = "collection_literals";
         version = "1.0.3";
         edition = "2021";
+        readme = "README.md";
         sha256 = "113004p18ilisr3vcip2x27yxspqbm2qa63bby2i5hpsiidzfl15";
 
       };
@@ -2472,6 +2608,7 @@ rec {
         crateName = "color_quant";
         version = "1.1.0";
         edition = "2015";
+        readme = "README.md";
         sha256 = "12q1n427h2bbmmm1mnglr57jaz2dj9apk0plcxw7nwqiai7qjyrx";
         authors = [
           "nwin <nwin@users.noreply.github.com>"
@@ -2482,6 +2619,7 @@ rec {
         crateName = "colorchoice";
         version = "1.0.5";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0w75k89hw39p0mnnhlrwr23q50rza1yjki44qvh2mgrnj065a1qx";
 
       };
@@ -2489,6 +2627,7 @@ rec {
         crateName = "colored";
         version = "1.9.4";
         edition = "2015";
+        readme = "README.md";
         sha256 = "0mc302pm2x0vpmc3ni35w0666858pmqlqzbipyz42cw2j4f78pss";
         authors = [
           "Thomas Wickham <mackwic@gmail.com>"
@@ -2517,6 +2656,7 @@ rec {
         crateName = "compact_str";
         version = "0.10.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "05i4pld14qqp6q9mj3q6ksa0wl12cvddlb4b02bqpd9vqc4dmz3r";
         authors = [
           "Parker Timmerman <parker@parkertimmerman.com>"
@@ -2582,6 +2722,7 @@ rec {
         crateName = "compact_str";
         version = "0.9.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1aq0vx3xnaxf9k8p1pwch5v5av0xj2ddq2av25aa76jd4z1d3zcx";
         authors = [
           "Parker Timmerman <parker@parkertimmerman.com>"
@@ -2656,6 +2797,7 @@ rec {
         crateName = "console";
         version = "0.16.6";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1qv4mgi3kyvasw15mj9lcn14skrqg6m4vbxmm0kc24scfxb4jsp9";
         dependencies = [
           {
@@ -2692,6 +2834,7 @@ rec {
         crateName = "console_error_panic_hook";
         version = "0.1.7";
         edition = "2015";
+        readme = "./README.md";
         sha256 = "1g5v8s0ndycc10mdn6igy914k645pgpcl8vjpz6nvxkhyirynsm0";
         authors = [
           "Nick Fitzgerald <fitzgen@gmail.com>"
@@ -2712,6 +2855,7 @@ rec {
         crateName = "console_log";
         version = "1.1.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1w8fdj8p5zbz7qwn3bmy07dcyzn110945m2lrxn3bf9p7vprr4c6";
         authors = [
           "Matthew Nicholson <matt@matt-land.com>"
@@ -2731,6 +2875,7 @@ rec {
         ];
         features = {
           "color" = [ "wasm-bindgen" ];
+          "default" = [ ];
           "wasm-bindgen" = [ "dep:wasm-bindgen" ];
         };
         resolvedDefaultFeatures = [ "default" ];
@@ -2739,6 +2884,7 @@ rec {
         crateName = "const-oid";
         version = "0.10.2";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0p7m286mp8aai4sa72g7ji6qm0d4ns8wg4i4b2hj9p9615zm3vx6";
         libName = "const_oid";
         authors = [
@@ -2752,6 +2898,7 @@ rec {
         crateName = "convert_case";
         version = "0.5.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1f52nciv0ghq67a0z56mgxkr3ka2dx6i8qainkl0rzghmaqj8jpv";
         authors = [
           "David Purdum <purdum41@gmail.com>"
@@ -2779,11 +2926,13 @@ rec {
         crateName = "core_detect";
         version = "1.0.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0j0xp1j6f9lrp4ybylc3d0zdg8jq2hkmr1122qyil14qk84q13vz";
         authors = [
           "Thom Chiovoloni <chiovolonit@gmail.com>"
         ];
         features = {
+          "default" = [ ];
         };
         resolvedDefaultFeatures = [ "default" ];
       };
@@ -2791,6 +2940,7 @@ rec {
         crateName = "cpufeatures";
         version = "0.2.17";
         edition = "2018";
+        readme = "README.md";
         sha256 = "10023dnnaghhdl70xcds12fsx2b966sxbxjq5sxs49mvxqw5ivar";
         authors = [
           "RustCrypto Developers"
@@ -2827,6 +2977,7 @@ rec {
         crateName = "cpufeatures";
         version = "0.3.1";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0rkm1l35jy1z1yfg723fddsxc7vr0gc1hhfvc138hnqiwc58p8jw";
         authors = [
           "RustCrypto Developers"
@@ -2863,6 +3014,7 @@ rec {
         crateName = "crc32fast";
         version = "1.5.3";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0m907hccpnpmr4x87ggcq8n5zd3w1d5sqs07q81dqp848kl0d88b";
         authors = [
           "Sam Rijs <srijs@airpost.net>"
@@ -2883,6 +3035,7 @@ rec {
         crateName = "critical-section";
         version = "1.2.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "02ylhcykxjc40xrfhk1lwc21jqgz4dbwv3jr49ymw733c51yl3kr";
         libName = "critical_section";
         features = {
@@ -2893,6 +3046,7 @@ rec {
         crateName = "crossbeam-channel";
         version = "0.5.17";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1wcy7y77hw7z5m140114iqxb90gsq062djd9zpkndisvgcrcrc4q";
         libName = "crossbeam_channel";
         dependencies = [
@@ -2912,6 +3066,7 @@ rec {
         crateName = "crossbeam-deque";
         version = "0.8.8";
         edition = "2021";
+        readme = "README.md";
         sha256 = "06kip6ay8wcx5y4flg6wxbnyd44ay8308c8lf8y3iglh6v3kybv2";
         libName = "crossbeam_deque";
         dependencies = [
@@ -2936,6 +3091,7 @@ rec {
         crateName = "crossbeam-epoch";
         version = "0.9.21";
         edition = "2021";
+        readme = "README.md";
         sha256 = "17bdp2linl0milbmx00s3bda3fphgc85im1gqwa3p6hhhw39hx6w";
         libName = "crossbeam_epoch";
         dependencies = [
@@ -2958,6 +3114,7 @@ rec {
         crateName = "crossbeam-utils";
         version = "0.8.23";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1ilan2nw7fvka8hki80fr57a5dgd4mvcsvwq60437j6yvlwyw7m3";
         libName = "crossbeam_utils";
         features = {
@@ -2970,6 +3127,7 @@ rec {
         crateName = "crunchy";
         version = "0.2.4";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1mbp5navim2qr3x48lyvadqblcxc1dm0lqr0swrkkwy2qblvw3s6";
         authors = [
           "Eira Fransham <jackefransham@gmail.com>"
@@ -2983,6 +3141,7 @@ rec {
         crateName = "crypto-common";
         version = "0.1.7";
         edition = "2018";
+        readme = "README.md";
         sha256 = "02nn2rhfy7kvdkdjl457q2z0mklcvj9h662xrq6dzhfialh2kj3q";
         libName = "crypto_common";
         authors = [
@@ -3009,6 +3168,7 @@ rec {
         crateName = "crypto-common";
         version = "0.2.2";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0lql5wjlrjkd3r0w32rwbgqfmgg84ms3h65ldnlckmkc3nb4qvnf";
         libName = "crypto_common";
         authors = [
@@ -3030,6 +3190,7 @@ rec {
         crateName = "ctutils";
         version = "0.4.3";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0x25mzy56kl9lx2ddcvhfjh6k6qnk54p98fr478q5m3hr4f0xfq3";
         authors = [
           "RustCrypto Developers"
@@ -3048,6 +3209,7 @@ rec {
         crateName = "daachorse";
         version = "3.0.3";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0gas8mv4mslk8izw7v4fnq9c0jlh1d2acsl0l83wqcxwxd7j052n";
         authors = [
           "Koichi Akabe <vbkaisetsu@gmail.com>"
@@ -3062,6 +3224,7 @@ rec {
         crateName = "darling";
         version = "0.20.11";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1vmlphlrlw4f50z16p4bc9p5qwdni1ba95qmxfrrmzs6dh8lczzw";
         authors = [
           "Ted Driggs <ted.driggs@outlook.com>"
@@ -3154,6 +3317,7 @@ rec {
         crateName = "dart-sys";
         version = "4.1.5";
         edition = "2021";
+        readme = "README.md";
         sha256 = "15fq6avrxkyks1sjw1cyzqacrl675js6l7cn3c4psxhd415px5jp";
         libName = "dart_sys";
         authors = [
@@ -3172,6 +3336,7 @@ rec {
         crateName = "dary_heap";
         version = "0.3.9";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1ghfwvax6l79bfc2vgkh1qir49bwg81byyxpr2bg05f1bcr3l7lb";
         authors = [
           "Han Mertens <hanmertens@outlook.com>"
@@ -3194,6 +3359,7 @@ rec {
         crateName = "dashmap";
         version = "5.5.3";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0miqnlxi501vfbv6mw5jbmzgnj0wjrch3p4abvpd59s9v30lg1wp";
         authors = [
           "Acrimon <joel.wejdenstal@gmail.com>"
@@ -3232,6 +3398,7 @@ rec {
         crateName = "data-encoding";
         version = "2.11.1";
         edition = "2018";
+        readme = "README.md";
         sha256 = "01hzn6jwv19320gvk85vvvay5ljhx12srvicz292fvpl3mas90s5";
         libName = "data_encoding";
         features = {
@@ -3245,6 +3412,7 @@ rec {
         version = "1.2.0";
         edition = "2021";
         links = "defmt";
+        readme = "README.md";
         sha256 = "1qg3w0w7f0fn74xp60aci37swsjz6hbrqp3pngbm9js0qxd7k874";
         authors = [
           "The Knurling-rs developers"
@@ -3268,6 +3436,7 @@ rec {
         crateName = "defmt-macros";
         version = "1.2.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0rl3dlnl8lc4dqzdnr6q0vrpjz3qmdca5641334rbi4rpmbb02w4";
         procMacro = true;
         libName = "defmt_macros";
@@ -3300,6 +3469,7 @@ rec {
         crateName = "defmt-parser";
         version = "1.1.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1849z1vp502s77sip4wzj6jimjl6x5vr7b2ivp2mds1dzdlqz5bi";
         libName = "defmt_parser";
         authors = [
@@ -3318,6 +3488,7 @@ rec {
         crateName = "delegate-attr";
         version = "0.3.1";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0ybx2f5imzqh4cvdmds9z7cls1hcq42f4ccsmh3yg64v2af9lk58";
         procMacro = true;
         libName = "delegate_attr";
@@ -3345,6 +3516,7 @@ rec {
         crateName = "derivative";
         version = "2.2.0";
         edition = "2015";
+        readme = "README.md";
         sha256 = "02vpb81wisk2zh1d5f44szzxamzinqgq2k8ydrfjj2wwkrgdvhzw";
         procMacro = true;
         authors = [
@@ -3372,6 +3544,7 @@ rec {
         crateName = "derive-where";
         version = "1.7.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0rxmyjmci9lf871hxifjrf54x2zdcs5dxj57rn63fxl59s2r8arf";
         procMacro = true;
         libName = "derive_where";
@@ -3402,6 +3575,7 @@ rec {
         crateName = "derive_builder";
         version = "0.20.2";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0is9z7v3kznziqsxa5jqji3ja6ay9wzravppzhcaczwbx84znzah";
         authors = [
           "Colin Kiegel <kiegel@gmx.de>"
@@ -3427,6 +3601,7 @@ rec {
         crateName = "derive_builder_core";
         version = "0.20.2";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1s640r6q46c2iiz25sgvxw3lk6b6v5y8hwylng7kas2d09xwynrd";
         authors = [
           "Colin Kiegel <kiegel@gmx.de>"
@@ -3461,6 +3636,7 @@ rec {
         crateName = "derive_builder_macro";
         version = "0.20.2";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0g1zznpqrmvjlp2w7p0jzsjvpmw5rvdag0rfyypjhnadpzib0qxb";
         procMacro = true;
         authors = [
@@ -3491,6 +3667,7 @@ rec {
         crateName = "derivre";
         version = "0.3.13";
         edition = "2021";
+        readme = "README.md";
         crateBin = [];
         sha256 = "0is3964mblmn0snqm7qpqs8qn8wbdq0714jdiyzizdvhpi5vqkra";
         authors = [
@@ -3539,6 +3716,7 @@ rec {
         crateName = "digest";
         version = "0.10.7";
         edition = "2018";
+        readme = "README.md";
         sha256 = "14p2n6ih29x81akj097lvz7wi9b6b9hvls0lwrv7b6xwyy0s5ncy";
         authors = [
           "RustCrypto Developers"
@@ -3573,6 +3751,7 @@ rec {
         crateName = "digest";
         version = "0.11.3";
         edition = "2024";
+        readme = "README.md";
         sha256 = "1hnmhd4rkybr11292w42pz9ppzx1h49glrhqg107k4s1b2xnvpgi";
         authors = [
           "RustCrypto Developers"
@@ -3616,6 +3795,7 @@ rec {
         crateName = "dirs";
         version = "7.0.0";
         edition = "2015";
+        readme = "README.md";
         sha256 = "13yd3nyg81jrqqk8vlnvdsi5dx31xqghk8sclawqjbn8ncix8mwd";
         authors = [
           "Simon Ochsenreither <simon@ochsenreither.de>"
@@ -3632,6 +3812,7 @@ rec {
         crateName = "dirs-sys";
         version = "0.5.0";
         edition = "2015";
+        readme = "README.md";
         sha256 = "1aqzpgq6ampza6v012gm2dppx9k35cdycbj54808ksbys9k366p0";
         libName = "dirs_sys";
         authors = [
@@ -3666,6 +3847,7 @@ rec {
         crateName = "displaydoc";
         version = "0.2.7";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1a42mwpgpwcqq2qqgkcc630wvsc2p2dkmgacjnclginwfz9js8y6";
         procMacro = true;
         authors = [
@@ -3693,6 +3875,7 @@ rec {
         crateName = "drop_bomb";
         version = "0.1.5";
         edition = "2015";
+        readme = "README.md";
         sha256 = "1qc59a53ngwxpnbvl8xidp2cmwrl671dhbzw7zijmjjaq0hqxnlv";
         authors = [
           "Aleksey Kladov <aleksey.kladov@gmail.com>"
@@ -3703,6 +3886,7 @@ rec {
         crateName = "either";
         version = "1.19.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1gjq21g0sgk5ylpj85zafcinwhh3jj91i6drhb4278vw2v17370f";
         features = {
           "default" = [ "std" ];
@@ -3715,6 +3899,7 @@ rec {
         crateName = "email_address";
         version = "0.2.9";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0jf4v3npa524c7npy7w3jl0a6gng26f51a4bgzs3jqna12dz2yg0";
         authors = [
           "Simon Johnston <johnstonskj@gmail.com>"
@@ -3737,6 +3922,7 @@ rec {
         crateName = "embedded-io";
         version = "0.4.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1v9wrc5nsgaaady7i3ya394sik5251j0iq5rls7mrx7fv696h6pg";
         libName = "embedded_io";
         features = {
@@ -3752,6 +3938,7 @@ rec {
         crateName = "embedded-io";
         version = "0.6.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0v901xykajh3zffn6x4cnn4fhgfw3c8qpjwbsk6gai3gaccg3l7d";
         libName = "embedded_io";
         features = {
@@ -3764,6 +3951,7 @@ rec {
         crateName = "emojis";
         version = "0.9.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "18klqs5qqir7r83wk5ix4wnf0jdhq4md72dd42y861rk77k7362q";
         authors = [
           "Ross MacArthur <ross@macarthur.io>"
@@ -3783,6 +3971,7 @@ rec {
         crateName = "encode_unicode";
         version = "1.0.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1h5j7j7byi289by63s3w4a8b3g6l5ccdrws7a67nn07vdxj77ail";
         authors = [
           "Torbjørn Birch Moltu <t.b.moltu@lyse.net>"
@@ -3797,6 +3986,7 @@ rec {
         crateName = "encoding_rs";
         version = "0.8.42";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0ycnbndly2jw5j69jl1r1lm512h2w9vb1dnjp0px46l7a425x64f";
         authors = [
           "Henri Sivonen <hsivonen@hsivonen.fi>"
@@ -3854,6 +4044,7 @@ rec {
         crateName = "enum-iterator";
         version = "1.5.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "153fsc92sz80ghpmbk430vpb9cjaggan592a6njs07dyk7rl5llz";
         libName = "enum_iterator";
         authors = [
@@ -3871,6 +4062,7 @@ rec {
         crateName = "enum-iterator-derive";
         version = "1.5.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0hj80fax67dhi4qfpzn1avvspsbxawvckny5dfi6bmzkssjdynk8";
         procMacro = true;
         libName = "enum_iterator_derive";
@@ -3898,6 +4090,7 @@ rec {
         crateName = "enum_dispatch";
         version = "0.3.13";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1kby2jz173ggg7wk41vjsskmkdyx7749ll8lhqhv6mb5qqmww65a";
         procMacro = true;
         authors = [
@@ -3928,6 +4121,7 @@ rec {
         crateName = "enumflags2";
         version = "0.7.12";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1vzcskg4dca2jiflsfx1p9yw1fvgzcakcs7cpip0agl51ilgf9qh";
         authors = [
           "maik klein <maikklein@googlemail.com>"
@@ -3975,6 +4169,7 @@ rec {
         crateName = "env_filter";
         version = "0.1.4";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1qk8yn4lsqzxsz025kf4kaabika6aidykqih3c2p1jjms9cw5wqv";
         dependencies = [
           {
@@ -4000,6 +4195,7 @@ rec {
         crateName = "env_filter";
         version = "2.0.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "05s267np8pphhpxzrzl4j956gjj87f4ik6yas7l1x6kr0cd2f3ch";
         dependencies = [
           {
@@ -4025,6 +4221,7 @@ rec {
         crateName = "env_logger";
         version = "0.11.11";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1xnkbhnlwf45a6val2340bi7avi7fwgbm2g2kbf9g9vmgb91nryy";
         dependencies = [
           {
@@ -4073,6 +4270,7 @@ rec {
         crateName = "equivalent";
         version = "1.0.3";
         edition = "2015";
+        readme = "README.md";
         sha256 = "09nqddaa84mix3vil6r02jlmya3qypi4j45dhzb8yphf83ap9l80";
 
       };
@@ -4080,6 +4278,7 @@ rec {
         crateName = "errno";
         version = "0.3.14";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1szgccmh8vgryqyadg8xd58mnwwicf39zmin3bsn63df2wbbgjir";
         authors = [
           "Chris Wong <lambda.fairy@gmail.com>"
@@ -4121,6 +4320,7 @@ rec {
         crateName = "esaxx-rs";
         version = "0.1.10";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1rm6vm5yr7s3n5ly7k9x9j6ra5p2l2ld151gnaya8x03qcwf05yq";
         libName = "esaxx_rs";
         authors = [
@@ -4136,6 +4336,7 @@ rec {
         crateName = "espeak-ng";
         version = "0.2.0";
         edition = "2021";
+        readme = "README.md";
         crateBin = [];
         sha256 = "1qxyx4hiwnm628kf6qsb8ap7bsxd6rn6vp1l3yv94laid5vdhgi1";
         libName = "espeak_ng";
@@ -4384,6 +4585,7 @@ rec {
         crateName = "exr";
         version = "1.74.2";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1wxd45pcgcc1zs7dcl39i2c4plp1w2gkzfizxq0mwab4k4nf87vi";
         authors = [
           "johannesvollmer <contact@johannesvollmer.com>"
@@ -4439,6 +4641,7 @@ rec {
         crateName = "fancy-regex";
         version = "0.13.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1wjbqjsdj8fkq6z2i9llq25iaqzd9f208vxnwg8mdbr2ba1lc7jk";
         libName = "fancy_regex";
         authors = [
@@ -4475,6 +4678,7 @@ rec {
         crateName = "fancy-regex";
         version = "0.17.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1f314z64ilbbnn17ic1hghpq9dm2sqyn8gspvjvjp1jwhqgldkvj";
         libName = "fancy_regex";
         authors = [
@@ -4513,6 +4717,7 @@ rec {
         crateName = "fancy-regex";
         version = "0.19.2";
         edition = "2018";
+        readme = "README.md";
         sha256 = "04hryammpy62r9iiq5bbbz6br81pa23x6s34rrgjjg3v32zza0fk";
         libName = "fancy_regex";
         authors = [
@@ -4552,6 +4757,7 @@ rec {
         crateName = "fastrand";
         version = "2.5.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "08q2r30y62winysimnlpbvw9kiwn0rmdlidqlmzd6z90mv764z6s";
         authors = [
           "Stjepan Glavina <stjepang@gmail.com>"
@@ -4568,6 +4774,7 @@ rec {
         crateName = "fdeflate";
         version = "0.3.7";
         edition = "2021";
+        readme = "README.md";
         sha256 = "130ga18vyxbb5idbgi07njymdaavvk6j08yh1dfarm294ssm6s0y";
         authors = [
           "The image-rs Developers"
@@ -4584,6 +4791,7 @@ rec {
         crateName = "fern";
         version = "0.6.2";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1vpinainw32498p0zydmxc24yd3r6479pmhdfb429mfbji3c3w6r";
         authors = [
           "David Ross <daboross@daboross.net>"
@@ -4629,6 +4837,7 @@ rec {
         crateName = "filetime";
         version = "0.2.29";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0napyyfccb26r7fyh9hg7ixrh4vph9h7y7k4iv1j19phqwrpla2w";
         authors = [
           "Alex Crichton <alex@alexcrichton.com>"
@@ -4650,6 +4859,7 @@ rec {
         crateName = "find-msvc-tools";
         version = "0.1.15";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0j5sh4lb7g8xh6kd67s0vz037ah5hlp9f2rbgbg9f41rqmf92rhw";
         libName = "find_msvc_tools";
 
@@ -4658,6 +4868,7 @@ rec {
         crateName = "find_cuda_helper";
         version = "0.2.0";
         edition = "2021";
+        readme = "../../README.md";
         sha256 = "1bdxg8bmcqvnxb43y6bn2xnhszyi9bm0kndagp3iml1xb5ffdygr";
         dependencies = [
           {
@@ -4671,6 +4882,7 @@ rec {
         crateName = "flate2";
         version = "1.1.10";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1jvd2cl8j5hyf8imi62y1x7gwzz1hajirni0801yxhds1qp4wqvf";
         authors = [
           "Alex Crichton <alex@alexcrichton.com>"
@@ -4721,6 +4933,7 @@ rec {
         crateName = "fluent-uri";
         version = "0.3.2";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1rgp9mv03bifxysy863kf38aagvyl76ca6gd3dcx6iyzjrfvc60r";
         libName = "fluent_uri";
         authors = [
@@ -4751,6 +4964,7 @@ rec {
         crateName = "fluent-uri";
         version = "0.4.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "13ij9dqj3hnv8029293i6j7wzr8rjqh15m866mi71bjrhd6sqx5w";
         libName = "fluent_uri";
         authors = [
@@ -4785,6 +4999,7 @@ rec {
         crateName = "flutter_rust_bridge";
         version = "2.13.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0kxk68z61p5z5a43nba9a9i1zi1aib2vxpwwnagxxiwgbg8p7a94";
         dependencies = [
           {
@@ -4942,6 +5157,7 @@ rec {
         crateName = "flutter_rust_bridge_codegen";
         version = "2.13.0";
         edition = "2021";
+        readme = "README.md";
         crateBin = [];
         sha256 = "0jxyvga7g8ay48ah58hg5nwdzrbfsfnk5sg1a7v5jpwzgxbqw6kh";
         libName = "lib_flutter_rust_bridge_codegen";
@@ -5114,6 +5330,7 @@ rec {
         crateName = "flutter_rust_bridge_macros";
         version = "2.13.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0f5jhyh7qi0v9nj3rm0fyyybx1s63i1gfc2vqp8xl1v148nyq7lh";
         procMacro = true;
         dependencies = [
@@ -5145,6 +5362,7 @@ rec {
         crateName = "fnv";
         version = "1.0.7";
         edition = "2015";
+        readme = "README.md";
         sha256 = "1hc2mcqha06aibcaza94vbi81j6pr9a1bbxrxjfhc91zin8yr7iz";
         libPath = "lib.rs";
         authors = [
@@ -5159,6 +5377,7 @@ rec {
         crateName = "foldhash";
         version = "0.2.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1nvgylb099s11xpfm1kn2wcsql080nqmnhj1l25bp3r2b35j9kkp";
         authors = [
           "Orson Peters <orsonpeters@gmail.com>"
@@ -5193,6 +5412,7 @@ rec {
         crateName = "fraction";
         version = "0.17.0";
         edition = "2015";
+        readme = "README.md";
         sha256 = "002m55m7v92il8lq1hif0gjnhkyf0v263cj3r6yfps6xhhh5cip2";
         authors = [
           "dnsl48 <dnsl48@gmail.com>"
@@ -5230,6 +5450,7 @@ rec {
         crateName = "fs-err";
         version = "2.11.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0hdajzh5sjvvdjg0n15j91mv8ydvb7ff6m909frvdmg1bw81z948";
         libName = "fs_err";
         authors = [
@@ -5266,6 +5487,7 @@ rec {
         crateName = "funty";
         version = "2.0.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "177w048bm0046qlzvp33ag3ghqkqw4ncpzcm5lq36gxf2lla7mg6";
         authors = [
           "myrrlyn <self@myrrlyn.dev>"
@@ -5278,6 +5500,7 @@ rec {
         crateName = "futures";
         version = "0.3.34";
         edition = "2018";
+        readme = "README.md";
         sha256 = "18yhwmbdalhz2z9i1vm10hy2v0cfm82dkgcb6vr2msxazfix4ccs";
         dependencies = [
           {
@@ -5340,6 +5563,7 @@ rec {
         crateName = "futures-channel";
         version = "0.3.34";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1i4kwcanpaphn1ax62ci3nx176kglxqx0gnhzqpqdr1rkpbf7ydi";
         libName = "futures_channel";
         dependencies = [
@@ -5368,6 +5592,7 @@ rec {
         crateName = "futures-core";
         version = "0.3.34";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0pjgv4fx0np6hrs5sz5a2phabwv0z70yr51v03injbi44bjrkmlj";
         libName = "futures_core";
         features = {
@@ -5381,6 +5606,7 @@ rec {
         crateName = "futures-executor";
         version = "0.3.34";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0cjl3y7jgg60wwb96ikxj23r6q91ylvx8v675yychv1w3b7lf6q3";
         libName = "futures_executor";
         dependencies = [
@@ -5411,6 +5637,7 @@ rec {
         crateName = "futures-io";
         version = "0.3.34";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1v9z6wj92ra18kpv0xig21hgpzrvcwmcr8fszyzh64yyay0zmh2k";
         libName = "futures_io";
         features = {
@@ -5446,6 +5673,7 @@ rec {
         crateName = "futures-sink";
         version = "0.3.34";
         edition = "2018";
+        readme = "README.md";
         sha256 = "07cfvrgc3vxk6sw5g8a8dnrm1mzg6d5mwy08ywa1sgyhyxml4i0r";
         libName = "futures_sink";
         features = {
@@ -5458,6 +5686,7 @@ rec {
         crateName = "futures-task";
         version = "0.3.34";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1zfilqs8nwlfqz4prk7ihvpp5avvzins87ibzlxzq5fhs7ipshfd";
         libName = "futures_task";
         features = {
@@ -5470,6 +5699,7 @@ rec {
         crateName = "futures-util";
         version = "0.3.34";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1g3r9ghzq7c2fh34lis43i72xavk9p84npgfwgb5vfpqcwjajl0d";
         libName = "futures_util";
         dependencies = [
@@ -5622,6 +5852,7 @@ rec {
         crateName = "generic-array";
         version = "0.14.7";
         edition = "2015";
+        readme = "README.md";
         sha256 = "16lyyrzrljfq424c3n8kfwkqihlimmsg5nhshbbp48np3yjrqr45";
         libName = "generic_array";
         authors = [
@@ -5650,6 +5881,7 @@ rec {
         crateName = "get-size-derive2";
         version = "0.10.3";
         edition = "2024";
+        readme = "README.md";
         sha256 = "1792s57z0r035n36hfrpv143mb8ikqk54fw1fy1nnj9fqckd4dn7";
         procMacro = true;
         libName = "get_size_derive2";
@@ -5678,6 +5910,7 @@ rec {
         crateName = "get-size2";
         version = "0.10.3";
         edition = "2024";
+        readme = "README.md";
         sha256 = "1lxrwjj20sw3cgka5ckjlblsxaf2b24zfbx82nmhhn9h312g64dl";
         libName = "get_size2";
         authors = [
@@ -5727,6 +5960,7 @@ rec {
           "chrono-tz" = [ "dep:chrono-tz" ];
           "compact-str" = [ "dep:compact_str" ];
           "dashmap" = [ "dep:dashmap" ];
+          "default" = [ ];
           "derive" = [ "get-size-derive2" ];
           "get-size-derive2" = [ "dep:get-size-derive2" ];
           "half" = [ "dep:half" ];
@@ -5747,6 +5981,7 @@ rec {
         crateName = "getopts";
         version = "0.2.24";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1pylvsmq7fillnxmd6g58r7igdrlby412q37ws41z39va2ngpr6g";
         authors = [
           "The Rust Project Developers"
@@ -5771,6 +6006,7 @@ rec {
         crateName = "getrandom";
         version = "0.2.17";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1l2ac6jfj9xhpjjgmcx6s1x89bbnw9x6j9258yy6xjkzpq0bqapz";
         authors = [
           "The Rand Project Developers"
@@ -5807,6 +6043,7 @@ rec {
         crateName = "getrandom";
         version = "0.3.4";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1zbpvpicry9lrbjmkd4msgj3ihff1q92i334chk7pzf46xffz7c9";
         authors = [
           "The Rand Project Developers"
@@ -5900,6 +6137,7 @@ rec {
         crateName = "getrandom";
         version = "0.4.3";
         edition = "2024";
+        readme = "README.md";
         sha256 = "16b0202fkdwz3p2cyll82dv24ljbn0wiyy829v4lwbkbflyqh3ih";
         authors = [
           "The Rand Project Developers"
@@ -5979,6 +6217,7 @@ rec {
         crateName = "gif";
         version = "0.13.3";
         edition = "2021";
+        readme = "README.md";
         sha256 = "06z6gll24q7psbz9fb86jbcbmgwnxkym8jsp0fbq5qikbqilgq2a";
         authors = [
           "The image-rs Developers"
@@ -6004,6 +6243,7 @@ rec {
         crateName = "gimli";
         version = "0.32.3";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1iqk5xznimn5bfa8jy4h7pa1dv3c624hzgd2dkz8mpgkiswvjag6";
         features = {
           "default" = [ "read-all" "write" ];
@@ -6021,6 +6261,7 @@ rec {
         crateName = "glam";
         version = "0.32.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "186cjxn5qknagm31vmxvxk1kwwrfvv6cqj99nvvcngh6bdllj1zp";
         authors = [
           "Cameron Hart <cameron.hart@gmail.com>"
@@ -6048,6 +6289,7 @@ rec {
         crateName = "glob";
         version = "0.3.4";
         edition = "2021";
+        readme = "README.md";
         sha256 = "02zby4rsidb2ksrnysyrsaap7rk6wpp7vl5chflndafhl5gaisz4";
         authors = [
           "The Rust Project Developers"
@@ -6058,6 +6300,7 @@ rec {
         crateName = "goblin";
         version = "0.10.7";
         edition = "2024";
+        readme = "README.md";
         sha256 = "1j542pyn5whjaxlqb6lb3b0sxi67fr5573n1rracm33ilwb2cn0p";
         authors = [
           "m4b <m4b.github.io@gmail.com>"
@@ -6103,6 +6346,7 @@ rec {
         crateName = "goblin";
         version = "0.8.2";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0isg7yzqv7y9s4xs594niy4vqzpc7d6h58z65x06dxk5q4q3ldhv";
         authors = [
           "m4b <m4b.github.io@gmail.com>"
@@ -6146,6 +6390,7 @@ rec {
         crateName = "godot";
         version = "0.5.5";
         edition = "2024";
+        readme = "crate-readme.md";
         sha256 = "1yzdwjm9ksj1335mf1adbbs4rnwz6pr1byd4jfr3q9cc1hxgw7g2";
         authors = [
           "Bromeon"
@@ -6205,6 +6450,7 @@ rec {
         features = {
           "api-custom" = [ "dep:regex" "dep:which" ];
           "api-custom-json" = [ "dep:nanoserde" "dep:which" ];
+          "default" = [ ];
         };
         resolvedDefaultFeatures = [ "default" ];
       };
@@ -6253,6 +6499,7 @@ rec {
         features = {
           "api-custom" = [ "godot-bindings/api-custom" ];
           "api-custom-json" = [ "godot-bindings/api-custom-json" ];
+          "default" = [ ];
         };
         resolvedDefaultFeatures = [ "codegen-full" "default" "experimental-threads" ];
       };
@@ -6300,6 +6547,7 @@ rec {
           "codegen-lazy-fptrs" = [ "godot-ffi/codegen-lazy-fptrs" "godot-codegen/codegen-lazy-fptrs" ];
           "codegen-rustfmt" = [ "godot-ffi/codegen-rustfmt" "godot-codegen/codegen-rustfmt" ];
           "debug-log" = [ "godot-ffi/debug-log" ];
+          "default" = [ ];
           "double-precision" = [ "godot-codegen/double-precision" ];
           "experimental-godot-api" = [ "godot-codegen/experimental-godot-api" ];
           "experimental-threads" = [ "godot-ffi/experimental-threads" "godot-codegen/experimental-threads" ];
@@ -6401,6 +6649,7 @@ rec {
         crateName = "half";
         version = "2.7.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0jyq42xfa6sghc397mx84av7fayd4xfxr4jahsqv90lmjr5xi8kf";
         authors = [
           "Kathryn Long <squeeself@gmail.com>"
@@ -6444,6 +6693,7 @@ rec {
         crateName = "hash32";
         version = "0.2.1";
         edition = "2015";
+        readme = "README.md";
         sha256 = "0rrbv5pc5b1vax6j6hk7zvlrpw0h6aybshxy9vbpgsrgfrc5zhxh";
         authors = [
           "Jorge Aparicio <jorge@japaric.io>"
@@ -6461,6 +6711,7 @@ rec {
         crateName = "hashbrown";
         version = "0.14.5";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1wa1vy1xs3mp11bn3z9dv0jricgr6a2j0zkf1g19yz3vw4il89z5";
         authors = [
           "Amanieu d'Antras <amanieu@gmail.com>"
@@ -6484,6 +6735,7 @@ rec {
         crateName = "hashbrown";
         version = "0.16.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "004i3njw38ji3bzdp9z178ba9x3k0c1pgy8x69pj7yfppv4iq7c4";
         authors = [
           "Amanieu d'Antras <amanieu@gmail.com>"
@@ -6540,6 +6792,7 @@ rec {
         crateName = "hashbrown";
         version = "0.17.1";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0jmqz7i4yl6cm7rbn0i2ffkfrmwi6xkmzkaldr2v8bcsx2v0jngd";
         dependencies = [
           {
@@ -6580,6 +6833,7 @@ rec {
         crateName = "heapless";
         version = "0.7.17";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0kwn2wzk9fnsqnwp6rqjqhvh6hfq4rh225xwqjm72b5n1ry4bind";
         authors = [
           "Jorge Aparicio <jorge@japaric.io>"
@@ -6657,11 +6911,13 @@ rec {
         crateName = "heck";
         version = "0.4.1";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1a7mqsnycv5z4z5vnv1k34548jzmc0ajic7c1j8jsaspnhw5ql4m";
         authors = [
           "Without Boats <woboats@gmail.com>"
         ];
         features = {
+          "default" = [ ];
           "unicode" = [ "unicode-segmentation" ];
           "unicode-segmentation" = [ "dep:unicode-segmentation" ];
         };
@@ -6671,6 +6927,7 @@ rec {
         crateName = "heck";
         version = "0.5.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1sjmpsdl8czyh9ywl3qcsfsq9a307dg4ni2vnlwgnzzqhc4y0113";
 
       };
@@ -6678,11 +6935,13 @@ rec {
         crateName = "hermit-abi";
         version = "0.5.3";
         edition = "2021";
+        readme = "README.md";
         sha256 = "115jzi6ixx2nhkzbr2ijj36634agz32n6ilz2rg7vk5s1vb94xg1";
         libName = "hermit_abi";
         features = {
           "alloc" = [ "dep:alloc" ];
           "core" = [ "dep:core" ];
+          "default" = [ ];
           "rustc-dep-of-std" = [ "core" "alloc" ];
         };
         resolvedDefaultFeatures = [ "default" ];
@@ -6691,6 +6950,7 @@ rec {
         crateName = "hex";
         version = "0.4.3";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0w1a4davm1lgzpamwnba907aysmlrnygbqmfis2mqjx5m552a93z";
         authors = [
           "KokaKiwi <kokakiwi@kokakiwi.net>"
@@ -6706,6 +6966,7 @@ rec {
         crateName = "hmac";
         version = "0.13.0";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0gw6avmix6ah63lf70dapxhml4dlcakl9f2lnm6b0hdf6abvq0v3";
         authors = [
           "RustCrypto Developers"
@@ -6732,12 +6993,14 @@ rec {
         crateName = "hmac-sha256";
         version = "1.1.15";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0kjdf5bs0pmhafyabpki9g9xpbx5w3picvbjl1as9ckgp6rj1lqs";
         libName = "hmac_sha256";
         authors = [
           "Frank Denis <github@pureftpd.org>"
         ];
         features = {
+          "default" = [ ];
           "digest010" = [ "dep:digest010" ];
           "digest011" = [ "dep:digest011" ];
           "digest09" = [ "dep:digest09" ];
@@ -6752,6 +7015,7 @@ rec {
         crateName = "hound";
         version = "3.5.1";
         edition = "2015";
+        readme = "readme.md";
         sha256 = "0kw5yybfc7hdwxwm6d3m3h4ms52fkw0n0zch35drb52ci2xsmbb2";
         authors = [
           "Ruud van Asseldonk <dev@veniogames.com>"
@@ -6762,6 +7026,7 @@ rec {
         crateName = "http";
         version = "1.5.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1q4wpz5hb4cf37g3jrdyffrpa6ngidmd9wrfph92fddzprl3b3ci";
         authors = [
           "Alex Crichton <alex@alexcrichton.com>"
@@ -6787,6 +7052,7 @@ rec {
         crateName = "http-body";
         version = "1.1.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0b5wj0rdj8p03k20q8x0jy249amg2db919fnmh7zcrgf2clqyana";
         libName = "http_body";
         authors = [
@@ -6810,6 +7076,7 @@ rec {
         crateName = "http-body-util";
         version = "0.1.5";
         edition = "2018";
+        readme = "README.md";
         sha256 = "07773iilap808wjp6vywlq15zkgwnswqzrv270zxvg2z9biry5i3";
         libName = "http_body_util";
         authors = [
@@ -6842,6 +7109,7 @@ rec {
         ];
         features = {
           "channel" = [ "dep:tokio" ];
+          "default" = [ ];
           "full" = [ "channel" ];
         };
         resolvedDefaultFeatures = [ "default" ];
@@ -6850,6 +7118,7 @@ rec {
         crateName = "httparse";
         version = "1.10.1";
         edition = "2018";
+        readme = "README.md";
         sha256 = "11ycd554bw2dkgw0q61xsa7a4jn1wb1xbfacmf3dbwsikvkkvgvd";
         authors = [
           "Sean McArthur <sean@seanmonstar.com>"
@@ -6863,6 +7132,7 @@ rec {
         crateName = "httpdate";
         version = "1.0.3";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1aa9rd2sac0zhjqh24c9xvir96g188zldkx0hr6dnnlx5904cfyz";
         authors = [
           "Pyfisch <pyfisch@posteo.org>"
@@ -6873,6 +7143,7 @@ rec {
         crateName = "hybrid-array";
         version = "0.4.15";
         edition = "2024";
+        readme = "README.md";
         sha256 = "05wsyp2n5gyf49qk51mblj9qyb15aay74m6fwmf74mpv1pqn9y17";
         libName = "hybrid_array";
         authors = [
@@ -6899,6 +7170,7 @@ rec {
         crateName = "hyper";
         version = "1.12.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "173wg6msakx4lha6hxm9z0i1h3bw34q8fk0x57b7flf9li6k4gic";
         authors = [
           "Sean McArthur <sean@seanmonstar.com>"
@@ -6971,6 +7243,7 @@ rec {
         ];
         features = {
           "client" = [ "dep:want" "dep:pin-project-lite" "dep:smallvec" ];
+          "default" = [ ];
           "ffi" = [ "dep:http-body-util" "dep:futures-util" ];
           "full" = [ "client" "http1" "http2" "server" ];
           "http1" = [ "dep:atomic-waker" "dep:futures-core" "dep:httparse" "dep:itoa" ];
@@ -6984,6 +7257,7 @@ rec {
         crateName = "hyper-util";
         version = "0.1.21";
         edition = "2024";
+        readme = "README.md";
         sha256 = "1zwbrhqr9js6r7db3zd8bsmm6ys1i0abgkc7lyw2d4jgd2b3vh6x";
         libName = "hyper_util";
         authors = [
@@ -7044,6 +7318,7 @@ rec {
           "client-pool" = [ "client" "dep:futures-util" "dep:tower-layer" "tokio/sync" ];
           "client-proxy" = [ "client" "dep:base64" "dep:ipnet" "dep:percent-encoding" ];
           "client-proxy-system" = [ "dep:system-configuration" "dep:windows-registry" ];
+          "default" = [ ];
           "full" = [ "client" "client-legacy" "client-pool" "client-proxy" "client-proxy-system" "server" "server-auto" "server-graceful" "service" "http1" "http2" "tokio" "tracing" ];
           "http1" = [ "hyper/http1" ];
           "http2" = [ "hyper/http2" ];
@@ -7061,6 +7336,7 @@ rec {
         crateName = "iana-time-zone";
         version = "0.1.65";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0w64khw5p8s4nzwcf36bwnsmqzf61vpwk9ca1920x82bk6nwj6z3";
         libName = "iana_time_zone";
         authors = [
@@ -7113,6 +7389,7 @@ rec {
         crateName = "iana-time-zone-haiku";
         version = "0.1.2";
         edition = "2018";
+        readme = "README.md";
         sha256 = "17r6jmj31chn7xs9698r122mapq85mfnv98bb4pg6spm0si2f67k";
         libName = "iana_time_zone_haiku";
         authors = [
@@ -7130,6 +7407,7 @@ rec {
         crateName = "icu_collections";
         version = "2.4.0";
         edition = "2024";
+        readme = "README.md";
         sha256 = "1p85w6wf2bfyv1ffbgzln8n440nczv8kw9k3iknhy56kl110l2gy";
         authors = [
           "The ICU4X Project Developers"
@@ -7180,6 +7458,7 @@ rec {
         crateName = "icu_locale_core";
         version = "2.4.0";
         edition = "2024";
+        readme = "README.md";
         sha256 = "1h44m6jbiff814wpllybb93010nhlb7l28acvk82hrbwq5brpli5";
         authors = [
           "The ICU4X Project Developers"
@@ -7245,6 +7524,7 @@ rec {
         crateName = "icu_locale_fallback";
         version = "2.4.0";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0g54g2m49svh5piax3c4s5r62skn3f9had19nrys72jxp7jrlvj0";
         authors = [
           "The ICU4X Project Developers"
@@ -7300,6 +7580,7 @@ rec {
         crateName = "icu_locale_fallback_data";
         version = "2.4.0";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0z58pb7xfwzwsmlili3kiqkd5f9ciwlgiga03ax3fdjw1jyyncin";
         authors = [
           "The ICU4X Project Developers"
@@ -7310,6 +7591,7 @@ rec {
         crateName = "icu_normalizer";
         version = "2.4.0";
         edition = "2024";
+        readme = "README.md";
         sha256 = "16f5hzppvfl136p72ikfdpblljnqjilan8vzzs3mq83g9263njj0";
         authors = [
           "The ICU4X Project Developers"
@@ -7364,6 +7646,7 @@ rec {
         crateName = "icu_normalizer_data";
         version = "2.4.0";
         edition = "2024";
+        readme = "README.md";
         sha256 = "1g4cir7jji6wlv98rkmrqv5a3jz9n46f5jd0gyizfhblzf5hiw10";
         authors = [
           "The ICU4X Project Developers"
@@ -7374,6 +7657,7 @@ rec {
         crateName = "icu_properties";
         version = "2.4.0";
         edition = "2024";
+        readme = "README.md";
         sha256 = "17rpgbrwk5963yaqizl2xq3przhxdi1qdgwqz1y8y5an3jckva1f";
         authors = [
           "The ICU4X Project Developers"
@@ -7435,6 +7719,7 @@ rec {
         crateName = "icu_properties_data";
         version = "2.4.0";
         edition = "2024";
+        readme = "README.md";
         sha256 = "1kyzmmgm1jqlfcpqr3nc0wqvnhz7a21khq81wlzicayhhapjk3xr";
         authors = [
           "The ICU4X Project Developers"
@@ -7445,6 +7730,7 @@ rec {
         crateName = "icu_provider";
         version = "2.4.0";
         edition = "2024";
+        readme = "README.md";
         sha256 = "05458rwq7bnw05z1b7dfiyda0wdr56rr0481izp8ii9naqqrjc21";
         authors = [
           "The ICU4X Project Developers"
@@ -7521,6 +7807,7 @@ rec {
         crateName = "icu_segmenter";
         version = "2.4.0";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0457qxr9gjkqymm4yr740fwp3k169v8kp6zc3ccam0azc3f9bcb1";
         authors = [
           "The ICU4X Project Developers"
@@ -7591,6 +7878,7 @@ rec {
         crateName = "icu_segmenter_data";
         version = "2.4.0";
         edition = "2024";
+        readme = "README.md";
         sha256 = "18xrchfahqfw1yvilba8s8byrqyykwq0f88m953lfmnh98lpsfli";
         authors = [
           "The ICU4X Project Developers"
@@ -7601,6 +7889,7 @@ rec {
         crateName = "ident_case";
         version = "1.0.1";
         edition = "2015";
+        readme = "README.md";
         sha256 = "0fac21q6pwns8gh1hz3nbq15j8fi441ncl6w4vlnd1cmc55kiq5r";
         authors = [
           "Ted Driggs <ted.driggs@outlook.com>"
@@ -7611,6 +7900,7 @@ rec {
         crateName = "idna";
         version = "1.1.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1pp4n7hppm480zcx411dsv9wfibai00wbpgnjj4qj0xa7kr7a21v";
         authors = [
           "The rust-url developers"
@@ -7641,6 +7931,7 @@ rec {
         crateName = "idna_adapter";
         version = "1.2.2";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0557p76l8hj35r9zn1yv7c6x1c0qbrsffmg80n0yy8361ly3fs6b";
         authors = [
           "The rust-url developers"
@@ -7666,6 +7957,7 @@ rec {
         crateName = "image";
         version = "0.24.9";
         edition = "2021";
+        readme = "README.md";
         sha256 = "17gnr6ifnpzvhjf6dwbl9hki8x6bji5mwcqp0048x1jm5yfi742n";
         authors = [
           "The image-rs Developers"
@@ -7760,6 +8052,7 @@ rec {
         crateName = "include_dir";
         version = "0.7.4";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1pfh3g45z88kwq93skng0n6g3r7zkhq9ldqs9y8rvr7i11s12gcj";
         authors = [
           "Michael Bryan <michaelfbryan@gmail.com>"
@@ -7771,6 +8064,7 @@ rec {
           }
         ];
         features = {
+          "default" = [ ];
           "glob" = [ "dep:glob" ];
           "metadata" = [ "include_dir_macros/metadata" ];
           "nightly" = [ "include_dir_macros/nightly" ];
@@ -7781,6 +8075,7 @@ rec {
         crateName = "include_dir_macros";
         version = "0.7.4";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0x8smnf6knd86g69p19z5lpfsaqp8w0nx14kdpkz1m8bxnkqbavw";
         procMacro = true;
         authors = [
@@ -7803,6 +8098,7 @@ rec {
         crateName = "indexmap";
         version = "2.14.2";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0mf86hbjkkcd82cpq683bblbs0zwa8ndla96ci8p1ji6bl7ijknc";
         dependencies = [
           {
@@ -7852,6 +8148,7 @@ rec {
         crateName = "indicatif";
         version = "0.18.6";
         edition = "2021";
+        readme = "README.md";
         sha256 = "037vk2cr5b0iwri5023wjyww7d4gqpjcf8f0g6x1mv5lsrn80cwl";
         dependencies = [
           {
@@ -7898,6 +8195,7 @@ rec {
         crateName = "indicatif-log-bridge";
         version = "0.2.3";
         edition = "2021";
+        readme = "README.md";
         sha256 = "00mbyyg0k7m35g8d772msfcywg811liwbq96zvkdp1cv0vwkqw33";
         libName = "indicatif_log_bridge";
         dependencies = [
@@ -7917,6 +8215,7 @@ rec {
         crateName = "inotify";
         version = "0.9.6";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1zxb04c4qccp8wnr3v04l503qpxzxzzzph61amlqbsslq4z9s1pq";
         authors = [
           "Hanno Braun <mail@hannobraun.de>"
@@ -7949,6 +8248,7 @@ rec {
         crateName = "inotify-sys";
         version = "0.1.8";
         edition = "2015";
+        readme = "README.md";
         sha256 = "0zgkxmqa7wlsc348166rr9np4560rflzlcvsmf8xyg0i5h5zhcy0";
         libName = "inotify_sys";
         authors = [
@@ -7967,6 +8267,7 @@ rec {
         crateName = "insta";
         version = "1.49.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1k91zskbkqjj97rhb7dkpms9py6i6c868frz1g0qcjvy50p3szdn";
         authors = [
           "Armin Ronacher <armin.ronacher@active-4.com>"
@@ -8021,6 +8322,7 @@ rec {
         crateName = "interpolator";
         version = "0.5.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1n6rnk7s61zf20fxjv8yxqfxvl2d68zdrs7i2631w4mf38cm5pbi";
         features = {
         };
@@ -8030,6 +8332,7 @@ rec {
         crateName = "is-macro";
         version = "0.3.8";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1sc8qgjb789l15gzlfj8fh62864av2xn75jz07rr8m7205halrw2";
         procMacro = true;
         libName = "is_macro";
@@ -8062,6 +8365,7 @@ rec {
         crateName = "is-terminal";
         version = "0.4.17";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0ilfr9n31m0k6fsm3gvfrqaa62kbzkjqpwcd9mc46klfig1w2h1n";
         libName = "is_terminal";
         authors = [
@@ -8099,6 +8403,7 @@ rec {
         crateName = "is_ci";
         version = "1.2.0";
         edition = "2018";
+        readme = "README.md";
         crateBin = [];
         sha256 = "0ifwvxmrsj4r29agfzr71bjq6y1bihkx38fbzafq5vl0jn1wjmbn";
         authors = [
@@ -8110,8 +8415,10 @@ rec {
         crateName = "is_terminal_polyfill";
         version = "1.70.2";
         edition = "2021";
+        readme = "README.md";
         sha256 = "15anlc47sbz0jfs9q8fhwf0h3vs2w4imc030shdnq54sny5i7jx6";
         features = {
+          "default" = [ ];
         };
         resolvedDefaultFeatures = [ "default" ];
       };
@@ -8119,6 +8426,7 @@ rec {
         crateName = "itertools";
         version = "0.10.5";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0ww45h7nxx5kj6z2y6chlskxd1igvs4j507anr6dzg99x1h25zdh";
         authors = [
           "bluss"
@@ -8140,6 +8448,7 @@ rec {
         crateName = "itertools";
         version = "0.14.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "118j6l1vs2mx65dqhwyssbrxpawa90886m3mzafdvyip41w2q69b";
         authors = [
           "bluss"
@@ -8161,6 +8470,7 @@ rec {
         crateName = "itertools";
         version = "0.15.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1p412hriqm4kxn7x1539vz2p5c5s1v2m36m4kis2ai4dyn9syjwb";
         authors = [
           "bluss"
@@ -8182,6 +8492,7 @@ rec {
         crateName = "itoa";
         version = "1.0.18";
         edition = "2021";
+        readme = "README.md";
         sha256 = "10jnd1vpfkb8kj38rlkn2a6k02afvj3qmw054dfpzagrpl6achlg";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
@@ -8194,6 +8505,7 @@ rec {
         crateName = "jiff";
         version = "0.2.38";
         edition = "2021";
+        readme = "README.md";
         sha256 = "10x38b9qb1b47mq54d9j4ljkpk7i5ygvknn0lf4h1sybbmqhbc5j";
         authors = [
           "Andrew Gallant <jamslam@gmail.com>"
@@ -8230,13 +8542,13 @@ rec {
             name = "portable-atomic";
             packageId = "portable-atomic";
             usesDefaultFeatures = false;
-            target = { target, features }: (!("ptr" == target."has_atomic" or null));
+            target = { target, features }: (!(builtins.elem "ptr" (target."has_atomic" or [ ])));
           }
           {
             name = "portable-atomic-util";
             packageId = "portable-atomic-util";
             usesDefaultFeatures = false;
-            target = { target, features }: (!("ptr" == target."has_atomic" or null));
+            target = { target, features }: (!(builtins.elem "ptr" (target."has_atomic" or [ ])));
           }
           {
             name = "serde_core";
@@ -8275,6 +8587,7 @@ rec {
         crateName = "jiff-core";
         version = "0.1.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "130jqxlbrmll1ahvm9lwr06grmzpmnx5wc6j0n8crkiw0ivgwljy";
         libName = "jiff_core";
         authors = [
@@ -8307,6 +8620,7 @@ rec {
         crateName = "jiff-static";
         version = "0.2.38";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0p39a035j9c634llmr8lh1jz7ml8gqrbsla4d3j7wz6gadr83j9c";
         procMacro = true;
         libName = "jiff_static";
@@ -8333,6 +8647,7 @@ rec {
           }
         ];
         features = {
+          "default" = [ ];
           "tzdb" = [ "dep:jiff-tzdb" ];
         };
         resolvedDefaultFeatures = [ "default" ];
@@ -8341,6 +8656,7 @@ rec {
         crateName = "jiter";
         version = "0.16.0";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0333h55zxgcslal7ifmd94zylc2ni3rr999zilq855swsyndq3c2";
         authors = [
           "Samuel Colvin <samuel@pydantic.dev>"
@@ -8397,6 +8713,7 @@ rec {
         crateName = "jobserver";
         version = "0.1.35";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1crwgbb0wjph42ni4hqryjxlv4vlr0hyk81g76id9fpa56ysq00w";
         authors = [
           "Alex Crichton <alex@alexcrichton.com>"
@@ -8420,6 +8737,7 @@ rec {
         crateName = "jpeg-decoder";
         version = "0.3.2";
         edition = "2021";
+        readme = "README.md";
         sha256 = "01qs04rnackrc5xhw7w9difn2h3pqsdbhgdz7nqn9gklicfhz080";
         libName = "jpeg_decoder";
         authors = [
@@ -8442,6 +8760,7 @@ rec {
         crateName = "js-sys";
         version = "0.3.106";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1icwmpjw54lb7vg5926k5y4y5jbiih0zxhwgjwnzn475v90xk0vq";
         libName = "js_sys";
         authors = [
@@ -8475,6 +8794,7 @@ rec {
         crateName = "jsonschema";
         version = "0.57.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1ymf94s92n4lsjp0yd3ghv99k6p07sh4r7z7dcnnmqyvyvahw5ki";
         authors = [
           "Dmitry Dygalo <dmitry@dygalo.dev>"
@@ -8608,6 +8928,7 @@ rec {
         crateName = "jsonschema-value";
         version = "0.57.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0i2ggihm5mplh22kxmq4mkqz36c0w0y8z15k83cnjls1885a9grz";
         libName = "jsonschema_value";
         authors = [
@@ -8670,6 +8991,7 @@ rec {
         crateName = "kqueue";
         version = "1.2.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1sj11bbz5kx73m0bzkmwzfmmlxjnh4q94v6ya3gls2qj4idkwxld";
         authors = [
           "William Orr <will@worrbase.com>"
@@ -8690,6 +9012,7 @@ rec {
         crateName = "kqueue-sys";
         version = "1.1.2";
         edition = "2021";
+        readme = "README.md";
         sha256 = "11xhzsgwc82g85072c6m8nimxxqkax4n40sikcsk9hks5573la87";
         libName = "kqueue_sys";
         authors = [
@@ -8713,6 +9036,7 @@ rec {
         crateName = "language-tokenizer";
         version = "0.1.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "08sag97mqlj3k9a27779v9yn5n3wxq4db1rxcyc4c51zjap277gd";
         libName = "language_tokenizer";
         authors = [
@@ -8775,6 +9099,7 @@ rec {
         crateName = "lazy_static";
         version = "1.5.1";
         edition = "2015";
+        readme = "README.md";
         sha256 = "1yqaqmp510xw2ldpw88mx9b5s5qj8flb4rw0wd9ks1zpk9j0z1r0";
         authors = [
           "Marvin Löbel <loebel.marvin@gmail.com>"
@@ -8788,6 +9113,7 @@ rec {
         crateName = "lebe";
         version = "0.5.3";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1f459clndzzm35nyd15vj5dlasyagfasp7hcgl6lh2b658rs6ybs";
         authors = [
           "johannesvollmer <contact@johannesvollmer.com>"
@@ -8798,6 +9124,7 @@ rec {
         crateName = "lexical-parse-float";
         version = "1.0.6";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0mpapd5cp4s5f1lsr46nq8d0fx5nkbwvbp1p06y51xfnzcrg5aaj";
         libName = "lexical_parse_float";
         authors = [
@@ -8833,6 +9160,7 @@ rec {
         crateName = "lexical-parse-integer";
         version = "1.0.6";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0d4v93wabi45vi759jhszrs2h6rw637grcnpdjcrrhdriygh6yls";
         libName = "lexical_parse_integer";
         authors = [
@@ -8861,6 +9189,7 @@ rec {
         crateName = "lexical-util";
         version = "1.0.7";
         edition = "2021";
+        readme = "README.md";
         sha256 = "05zdvc2wfhm7ndszhdsvcpxbk707amhsdmhvbpxi6kxidc9ds116";
         libName = "lexical_util";
         authors = [
@@ -8879,6 +9208,7 @@ rec {
         crateName = "libbz2-rs-sys";
         version = "0.2.5";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0k6vyakpz7h1m00mywbqkk3fq0lcjbmr8n5s6l3jds1k6wrmgcrl";
         libName = "libbz2_rs_sys";
         features = {
@@ -8896,6 +9226,7 @@ rec {
         crateName = "libc";
         version = "0.2.191";
         edition = "2021";
+        readme = "README.md";
         sha256 = "02i4j7pjh129y92rijaia4576131fa2xjsii1dc3c1fnlv4qgkb5";
         features = {
           "default" = [ "std" ];
@@ -8909,6 +9240,7 @@ rec {
         crateName = "libm";
         version = "0.2.16";
         edition = "2021";
+        readme = "README.md";
         sha256 = "10brh0a3qjmbzkr5mf5xqi887nhs5y9layvnki89ykz9xb1wxlmn";
         authors = [
           "Alex Crichton <alex@alexcrichton.com>"
@@ -8957,6 +9289,7 @@ rec {
         crateName = "linux-raw-sys";
         version = "0.12.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0lwasljrqxjjfk9l2j8lyib1babh2qjlnhylqzl01nihw14nk9ij";
         libName = "linux_raw_sys";
         authors = [
@@ -8973,6 +9306,7 @@ rec {
         crateName = "litemap";
         version = "0.8.3";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1bpgpj87560hmckh3875fbahpmfxbk4g8pzns84h3ykf3nfx3na7";
         authors = [
           "The ICU4X Project Developers"
@@ -8990,6 +9324,7 @@ rec {
         crateName = "litrs";
         version = "1.0.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0w0d0gkx9ixccx9c00rq164ih9ak3jdq0jsivrpbh3czjn1y6i27";
         authors = [
           "Lukas Kalbertodt <lukas.kalbertodt@gmail.com>"
@@ -9012,11 +9347,12 @@ rec {
         crateName = "llama-cpp-2";
         version = "0.1.162";
         edition = "2021";
+        readme = "README.md";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/nobodywho-ooo/llama-cpp-rs.git";
-          rev = "bf4993458c47c3fbe2c0ba07bfa68212480c1208";
-          sha256 = "1lpfzqd930j4xwgm7wx9cz0qzr3q8kys40068xdam34qv6qj7rmc";
+          rev = "2c66c8dfefee534b4ded4ae980de76de3dd9d909";
+          sha256 = "0bdd55wj71ynlg7wg7wh4qfvaw5khlkzfj09ilkpchrjchn2pa0v";
         };
         libName = "llama_cpp_2";
         dependencies = [
@@ -9087,11 +9423,12 @@ rec {
         version = "0.1.162";
         edition = "2021";
         links = "llama";
+        readme = "README.md";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/nobodywho-ooo/llama-cpp-rs.git";
-          rev = "bf4993458c47c3fbe2c0ba07bfa68212480c1208";
-          sha256 = "1lpfzqd930j4xwgm7wx9cz0qzr3q8kys40068xdam34qv6qj7rmc";
+          rev = "2c66c8dfefee534b4ded4ae980de76de3dd9d909";
+          sha256 = "0bdd55wj71ynlg7wg7wh4qfvaw5khlkzfj09ilkpchrjchn2pa0v";
         };
         libName = "llama_cpp_sys_2";
         buildDependencies = [
@@ -9130,6 +9467,7 @@ rec {
         crateName = "llguidance";
         version = "1.9.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1j63j9p6ld215izgrsy3rxkicfhjnaz3smzg546kmrwfdhsy3v84";type = [ "staticlib" "rlib" "cdylib" ];
         dependencies = [
           {
@@ -9219,6 +9557,7 @@ rec {
         crateName = "log";
         version = "0.4.34";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1ihkzn0m33ab79fcl4mkb04n5iwqzbxzyw7l7hazqkffaqzbvy7r";
         authors = [
           "The Rust Project Developers"
@@ -9244,6 +9583,7 @@ rec {
         crateName = "lzma-rust2";
         version = "0.15.8";
         edition = "2021";
+        readme = "README.md";
         sha256 = "06d6pg9d6jxkybskls6r9mfkgixglrqdsb62b2ydfnwfj7wmf3z2";
         libName = "lzma_rust2";
         features = {
@@ -9257,6 +9597,7 @@ rec {
         crateName = "macro_rules_attribute";
         version = "0.2.3";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0g7dilhaav938fxgfi4fwp4bvpx2616k023680w5fyccc1nqzbmk";
         authors = [
           "Daniel Henry-Mantilla <daniel.henry.mantilla@gmail.com>"
@@ -9272,6 +9613,7 @@ rec {
           }
         ];
         features = {
+          "default" = [ ];
           "verbose-expansions" = [ "macro_rules_attribute-proc_macro/verbose-expansions" ];
         };
         resolvedDefaultFeatures = [ "default" ];
@@ -9314,6 +9656,7 @@ rec {
         crateName = "manyhow";
         version = "0.11.4";
         edition = "2021";
+        readme = "README.md";
         sha256 = "11rmhzn0zdwdr06qylgfkh9v2jjrim0k0h0dfn9p7c6klqygngmk";
         dependencies = [
           {
@@ -9367,6 +9710,7 @@ rec {
         crateName = "manyhow-macros";
         version = "0.11.4";
         edition = "2021";
+        readme = "README.md";
         sha256 = "158l6wz499rq0zp96nhl629kxzgmki69igrs0zkbcy4v356y7z26";
         procMacro = true;
         libName = "manyhow_macros";
@@ -9390,6 +9734,7 @@ rec {
         crateName = "markdown";
         version = "1.0.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1sqxbclkxw615kcwglcisda1dcw8cfaa30z7sa16lhfwrbrbijm5";
         authors = [
           "Titus Wormer <tituswormer@gmail.com>"
@@ -9402,6 +9747,7 @@ rec {
           }
         ];
         features = {
+          "default" = [ ];
           "json" = [ "serde" ];
           "log" = [ "dep:log" ];
           "serde" = [ "dep:serde" ];
@@ -9412,6 +9758,7 @@ rec {
         crateName = "matchers";
         version = "0.2.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1sasssspdj2vwcwmbq3ra18d3qniapkimfcbr47zmx6750m5llni";
         authors = [
           "Eliza Weisman <eliza@buoyant.io>"
@@ -9432,11 +9779,13 @@ rec {
         crateName = "matchit";
         version = "0.8.4";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1hzl48fwq1cn5dvshfly6vzkzqhfihya65zpj7nz7lfx82mgzqa7";
         authors = [
           "Ibraheem Ahmed <ibraheem@ibraheem.ca>"
         ];
         features = {
+          "default" = [ ];
         };
         resolvedDefaultFeatures = [ "default" ];
       };
@@ -9474,6 +9823,7 @@ rec {
         crateName = "md-5";
         version = "0.10.6";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1kvq5rnpm4fzwmyv5nmnxygdhhb2369888a06gdc9pxyrzh7x7nq";
         libName = "md5";
         authors = [
@@ -9509,6 +9859,7 @@ rec {
         crateName = "md-5";
         version = "0.11.0";
         edition = "2024";
+        readme = "README.md";
         sha256 = "166yqj8b11pawpys7knnn77cr618cby2iywpp0dq4dh3b4gl9dk9";
         libName = "md5";
         authors = [
@@ -9543,6 +9894,7 @@ rec {
         crateName = "mel_spec";
         version = "0.5.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0ndnlmssmszpbj5akww8q4fyz6kfk12qcb7q8m6iy0j60g84qrsk";type = [ "cdylib" "rlib" ];
         dependencies = [
           {
@@ -9569,6 +9921,7 @@ rec {
           }
         ];
         features = {
+          "default" = [ ];
           "js-sys" = [ "dep:js-sys" ];
           "ort" = [ "dep:ort" ];
           "ort-tensor" = [ "ort" ];
@@ -9585,6 +9938,7 @@ rec {
         crateName = "memchr";
         version = "2.8.3";
         edition = "2021";
+        readme = "README.md";
         sha256 = "161xa63ipfanf8v3nb82xd5hqgydv55nzw59wyngqbz6alfaz2yg";
         authors = [
           "Andrew Gallant <jamslam@gmail.com>"
@@ -9604,6 +9958,7 @@ rec {
         crateName = "memo-map";
         version = "0.3.4";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0jqjhd2ifgiv08bqnl6inglyrklzk6yi5lmv0akpx87ia33whjal";
         libName = "memo_map";
         authors = [
@@ -9615,8 +9970,10 @@ rec {
         crateName = "micromap";
         version = "0.3.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0x4xsjpl9fzhchp7h83k8lbrcjrlcik4yh9wj6srafgd8qqnva62";
         features = {
+          "default" = [ ];
           "serde" = [ "dep:serde" ];
         };
         resolvedDefaultFeatures = [ "default" ];
@@ -9625,6 +9982,7 @@ rec {
         crateName = "miette";
         version = "7.6.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1dwjnnpcff4jzpf5ns1m19di2p0n5j31zmjv5dskrih7i3nfz62z";
         authors = [
           "Kat Marchán <kzm@zkat.tech>"
@@ -9728,6 +10086,7 @@ rec {
         crateName = "mime";
         version = "0.3.17";
         edition = "2015";
+        readme = "README.md";
         sha256 = "16hkibgvb9klh0w0jk5crr5xv90l3wlf77ggymzjmvl1818vnxv8";
         authors = [
           "Sean McArthur <sean@seanmonstar.com>"
@@ -9738,6 +10097,7 @@ rec {
         crateName = "minijinja";
         version = "2.24.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1jdlr681pa11773hzpmdgsfqc8ghfnbyq7lskjqi9rplvgv6r246";
         authors = [
           "Armin Ronacher <armin.ronacher@active-4.com>"
@@ -9797,6 +10157,7 @@ rec {
         crateName = "minijinja-contrib";
         version = "2.24.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "04av6p5l8aahr8ym7168kzclw491v7ypq7ligl7rydy2gc3mygmx";
         libName = "minijinja_contrib";
         authors = [
@@ -9822,6 +10183,7 @@ rec {
         ];
         features = {
           "datetime" = [ "time" ];
+          "default" = [ ];
           "pycompat" = [ "minijinja/builtins" ];
           "textwrap" = [ "dep:textwrap" ];
           "time" = [ "dep:time" ];
@@ -9838,6 +10200,7 @@ rec {
         crateName = "minimal-lexical";
         version = "0.2.1";
         edition = "2018";
+        readme = "README.md";
         sha256 = "16ppc5g84aijpri4jzv14rvcnslvlpphbszc7zzp6vfkddf4qdb8";
         libName = "minimal_lexical";
         authors = [
@@ -9852,6 +10215,7 @@ rec {
         crateName = "miniz_oxide";
         version = "0.8.9";
         edition = "2021";
+        readme = "Readme.md";
         sha256 = "05k3pdg8bjjzayq3rf0qhpirq9k37pxnasfn4arbs17phqn6m9qz";
         authors = [
           "Frommi <daniil.liferenko@gmail.com>"
@@ -9886,6 +10250,7 @@ rec {
         crateName = "miniz_oxide";
         version = "0.9.1";
         edition = "2021";
+        readme = "Readme.md";
         sha256 = "0k2bgjzk2sbsynpsv4wizwxbqp6vs7g08y5anbkrh3l6a15bqgxn";
         authors = [
           "Frommi <daniil.liferenko@gmail.com>"
@@ -9921,6 +10286,7 @@ rec {
         crateName = "mio";
         version = "0.8.11";
         edition = "2018";
+        readme = "README.md";
         sha256 = "034byyl0ardml5yliy1hmvx8arkmn9rv479pid794sm07ia519m4";
         authors = [
           "Carl Lerche <me@carllerche.com>"
@@ -9966,6 +10332,7 @@ rec {
         crateName = "mio";
         version = "1.2.4";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1vl6px9zy0pwhlwnw3cknsqyzkg8bcpiwiq4cgicf2fwgywfv20p";
         authors = [
           "Carl Lerche <me@carllerche.com>"
@@ -10001,6 +10368,7 @@ rec {
         crateName = "misaki-rs";
         version = "0.6.0";
         edition = "2024";
+        readme = "README.md";
         sha256 = "017z06y6vglz9f7lqidgn6mvyvjfmap4rj20dkf60na2f38djs78";
         libName = "misaki_rs";
         dependencies = [
@@ -10048,6 +10416,7 @@ rec {
         crateName = "monostate";
         version = "0.1.18";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0rzgfqn1p7lfrx6hv6pnkdffkc5sgckbf5wgj3qvxmf9yrrs4h9k";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
@@ -10110,6 +10479,7 @@ rec {
         crateName = "monty";
         version = "0.0.23";
         edition = "2024";
+        readme = "README.md";
         sha256 = "1pk6s3mf1m2kjxr0f1pr6wqambd7mx6wcc4dmprb5rryhv2w69z0";
         authors = [
           "Samuel Colvin <samuel@pydantic.dev>"
@@ -10253,6 +10623,7 @@ rec {
         crateName = "monty-macros";
         version = "0.0.23";
         edition = "2024";
+        readme = "README.md";
         sha256 = "00hd7ad0li0sccdrhz7mv7bd3v1kw0lshpgsjkc9ff83j3rbvs98";
         procMacro = true;
         libName = "monty_macros";
@@ -10280,6 +10651,7 @@ rec {
         crateName = "monty-types";
         version = "0.0.23";
         edition = "2024";
+        readme = "README.md";
         sha256 = "197xwc34rb2q502iwzz008kvgr8xq2cqm2fdz3hia0b8vhgdmhb4";
         libName = "monty_types";
         authors = [
@@ -10331,6 +10703,7 @@ rec {
         crateName = "multiversion_no_op";
         version = "1.0.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "03d2k7xk7vky38q48h08miw4jca34ymckggnrqggn60vlddvagvl";
         procMacro = true;
         authors = [
@@ -10342,6 +10715,7 @@ rec {
         crateName = "nanoserde";
         version = "0.2.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "191hqlmbmw1bvfysn1p33izj8rcnr7gz5ddfsxp77jd492kv6vx3";
         authors = [
           "makepad <info@makepad.nl>"
@@ -10374,6 +10748,7 @@ rec {
           "Fedor <not.fl3@gmail.com>"
         ];
         features = {
+          "default" = [ ];
         };
         resolvedDefaultFeatures = [ "binary" "default" "json" "ron" ];
       };
@@ -10381,6 +10756,7 @@ rec {
         crateName = "ndarray";
         version = "0.16.1";
         edition = "2018";
+        readme = "README-crates.io.md";
         sha256 = "0ha8sg5ad501pgkxw0wczh8myc2ma3gyxgcny4mq8rckrqnxfbl8";
         authors = [
           "Ulrik Sverdrup \"bluss\""
@@ -10411,12 +10787,12 @@ rec {
           {
             name = "portable-atomic";
             packageId = "portable-atomic";
-            target = { target, features }: (!("ptr" == target."has_atomic" or null));
+            target = { target, features }: (!(builtins.elem "ptr" (target."has_atomic" or [ ])));
           }
           {
             name = "portable-atomic-util";
             packageId = "portable-atomic-util";
-            target = { target, features }: (!("ptr" == target."has_atomic" or null));
+            target = { target, features }: (!(builtins.elem "ptr" (target."has_atomic" or [ ])));
             features = [ "alloc" ];
           }
           {
@@ -10442,6 +10818,7 @@ rec {
         crateName = "ndarray";
         version = "0.17.2";
         edition = "2021";
+        readme = "README-crates.io.md";
         sha256 = "0bbmybr5x36yln5y09s6ijndlca59fr3p0khj1p4lsvs9a0q002j";
         authors = [
           "Ulrik Sverdrup \"bluss\""
@@ -10472,12 +10849,12 @@ rec {
           {
             name = "portable-atomic";
             packageId = "portable-atomic";
-            target = { target, features }: (!("ptr" == target."has_atomic" or null));
+            target = { target, features }: (!(builtins.elem "ptr" (target."has_atomic" or [ ])));
           }
           {
             name = "portable-atomic-util";
             packageId = "portable-atomic-util";
-            target = { target, features }: (!("ptr" == target."has_atomic" or null));
+            target = { target, features }: (!(builtins.elem "ptr" (target."has_atomic" or [ ])));
             features = [ "alloc" ];
           }
           {
@@ -10906,6 +11283,7 @@ rec {
         crateName = "nobodywho-python";
         version = "5.0.0";
         edition = "2021";
+        readme = "README.md";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./python; };
         libName = "nobodywho_python";type = [ "cdylib" ];
         dependencies = [
@@ -11128,6 +11506,7 @@ rec {
         crateName = "nom";
         version = "7.1.3";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0jha9901wxam390jcf5pfa0qqfrgh8li787jx2ip0yk5b8y9hwyj";
         authors = [
           "contact@geoffroycouprie.com"
@@ -11154,6 +11533,7 @@ rec {
         crateName = "nom";
         version = "8.0.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "01cl5xng9d0gxf26h39m0l8lprgpa00fcc75ps1yzgbib1vn35yz";
         authors = [
           "contact@geoffroycouprie.com"
@@ -11175,6 +11555,7 @@ rec {
         crateName = "notify";
         version = "6.1.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0bad98r0ilkhhq2jg3zs11zcqasgbvxia8224wpasm74n65vs1b2";
         authors = [
           "Félix Saparelli <me@passcod.name>"
@@ -11273,6 +11654,7 @@ rec {
         crateName = "notify-debouncer-mini";
         version = "0.4.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0hwxdbzyx01pzwyld1dk7sc7ak5k3xkjz2l59ppwa7rajwhv4h2x";
         libName = "notify_debouncer_mini";
         authors = [
@@ -11305,6 +11687,7 @@ rec {
         crateName = "nu-ansi-term";
         version = "0.50.3";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1ra088d885lbd21q1bxgpqdlk1zlndblmarn948jz2a40xsbjmvr";
         libName = "nu_ansi_term";
         authors = [
@@ -11333,6 +11716,7 @@ rec {
         crateName = "num";
         version = "0.4.3";
         edition = "2021";
+        readme = "README.md";
         sha256 = "08yb2fc1psig7pkzaplm495yp7c30m4pykpkwmi5bxrgid705g9m";
         authors = [
           "The Rust Project Developers"
@@ -11388,6 +11772,7 @@ rec {
         crateName = "num-bigint";
         version = "0.4.8";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0ry3xjal8f5xhdinani268ci13h14mf7j4w0y1gflfzhw3knk7n8";
         libName = "num_bigint";
         authors = [
@@ -11427,6 +11812,7 @@ rec {
         crateName = "num-cmp";
         version = "0.1.0";
         edition = "2015";
+        readme = "README.md";
         sha256 = "1alavi36shn32b3cwbmkncj1wal3y3cwzkm21bxy5yil5hp5ncv3";
         libName = "num_cmp";
         authors = [
@@ -11439,6 +11825,7 @@ rec {
         crateName = "num-complex";
         version = "0.4.6";
         edition = "2021";
+        readme = "README.md";
         sha256 = "15cla16mnw12xzf5g041nxbjjm9m85hdgadd5dl5d0b30w9qmy3k";
         libName = "num_complex";
         authors = [
@@ -11473,6 +11860,7 @@ rec {
         crateName = "num-integer";
         version = "0.1.47";
         edition = "2018";
+        readme = "README.md";
         sha256 = "02z1p3azy6p10n99skrab4a6hhfd4amf2i9gm8sxqd1p9dfxkqkw";
         libName = "num_integer";
         authors = [
@@ -11496,6 +11884,7 @@ rec {
         crateName = "num-iter";
         version = "0.1.46";
         edition = "2018";
+        readme = "README.md";
         sha256 = "12q4x0lp9l6bvsak1p5q24lvfzl99ak9vzmwhqbwksm1d6yh0a69";
         libName = "num_iter";
         authors = [
@@ -11525,6 +11914,7 @@ rec {
         crateName = "num-rational";
         version = "0.4.2";
         edition = "2021";
+        readme = "README.md";
         sha256 = "093qndy02817vpgcqjnj139im3jl7vkq4h68kykdqqh577d18ggq";
         libName = "num_rational";
         authors = [
@@ -11563,6 +11953,7 @@ rec {
         crateName = "num-traits";
         version = "0.2.19";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0h984rhdkkqd4ny9cif7y2azl3xdfb7768hb9irhpsch4q3gq787";
         libName = "num_traits";
         authors = [
@@ -11591,6 +11982,7 @@ rec {
         crateName = "num2words";
         version = "0.4.1";
         edition = "2018";
+        readme = "README.md";
         crateBin = [];
         sha256 = "1zzgpa21nlqgyysr59v03xxxgd8b0360cl9blraakdhj0lf7gyd1";
         authors = [
@@ -11602,6 +11994,7 @@ rec {
         crateName = "num_cpus";
         version = "1.17.0";
         edition = "2015";
+        readme = "README.md";
         sha256 = "0fxjazlng4z8cgbmsvbzv411wrg7x3hyxdq8nxixgzjswyylppwi";
         authors = [
           "Sean McArthur <sean@seanmonstar.com>"
@@ -11624,6 +12017,7 @@ rec {
         crateName = "num_enum";
         version = "0.7.6";
         edition = "2021";
+        readme = "README.md";
         sha256 = "09kg0c2y08npdv0c9dbm4m9a9wz8w2qaiqqxl4gj3v22hj1wl2sx";
         authors = [
           "Daniel Wagner-Hall <dawagner@gmail.com>"
@@ -11652,6 +12046,7 @@ rec {
         crateName = "num_enum_derive";
         version = "0.7.6";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1y0x9z49s27vdas6mglqbv02sgkdmbr8ns2kwspzrp2ra81rh2b8";
         procMacro = true;
         authors = [
@@ -11698,6 +12093,7 @@ rec {
         crateName = "object";
         version = "0.37.3";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1zikiy9xhk6lfx1dn2gn2pxbnfpmlkn0byd7ib1n720x0cgj0xpz";
         dependencies = [
           {
@@ -11731,6 +12127,7 @@ rec {
         crateName = "once_cell";
         version = "1.21.4";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0l1v676wf71kjg2khch4dphwh1jp3291ffiymr2mvy1kxd5kwz4z";
         authors = [
           "Aleksey Kladov <aleksey.kladov@gmail.com>"
@@ -11750,8 +12147,10 @@ rec {
         crateName = "once_cell_polyfill";
         version = "1.70.2";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1zmla628f0sk3fhjdjqzgxhalr2xrfna958s632z65bjsfv8ljrq";
         features = {
+          "default" = [ ];
         };
         resolvedDefaultFeatures = [ "default" ];
       };
@@ -11759,6 +12158,7 @@ rec {
         crateName = "onig";
         version = "6.5.3";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1qh9qyv59ca5py5x5bvmfpi9sjyhls80r20sq638jhzrk3vcphqc";
         authors = [
           "Will Speak <will@willspeak.me>"
@@ -11796,6 +12196,7 @@ rec {
         version = "69.9.3";
         edition = "2021";
         links = "onig";
+        readme = "README.md";
         sha256 = "1mzd6l3vjb8iw7jwk7l99jvj279wh0d8wf4nb2w56zp70iv32s0y";
         authors = [
           "Will Speak <will@willspeak.me>"
@@ -11821,6 +12222,7 @@ rec {
         crateName = "option-ext";
         version = "0.2.0";
         edition = "2015";
+        readme = "README.md";
         sha256 = "0zbf7cx8ib99frnlanpyikm1bx8qn8x602sw1n7bg6p9x94lyx04";
         libName = "option_ext";
         authors = [
@@ -11832,6 +12234,7 @@ rec {
         crateName = "ordermap";
         version = "1.2.2";
         edition = "2024";
+        readme = "README.md";
         sha256 = "188wy0253gk7lir08dds6md8319827nz1g97i7y0wv7brpfmd9qn";
         dependencies = [
           {
@@ -11855,6 +12258,7 @@ rec {
         crateName = "ort";
         version = "2.0.0-rc.15";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0g416914cf2b1hvnqkbzy0apzmpqbm3wvk1nzvhg6zqbm6kpmj1p";
         authors = [
           "pyke.io <contact@pyke.io>"
@@ -12021,6 +12425,7 @@ rec {
         crateName = "os_display";
         version = "0.1.4";
         edition = "2021";
+        readme = "README.md";
         sha256 = "13x07viih4f7l5cicbqw9xv378h0a096vphdclcbjvq2g4dxfpxd";
         authors = [
           "Jan Verbeek <jan.verbeek@posteo.nl>"
@@ -12042,6 +12447,7 @@ rec {
         crateName = "oslog";
         version = "0.2.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0s9rgbwsa70ay65ir7cfbxzm0h2z56rbgxxiyjr7rmv13wyh9ll0";
         authors = [
           "Steven Joruk <steven@joruk.com>"
@@ -12078,6 +12484,7 @@ rec {
         crateName = "outref";
         version = "0.5.2";
         edition = "2021";
+        readme = "README.md";
         sha256 = "03pzw9aj4qskqhh0fkagy2mkgfwgj5a1m67ajlba5hw80h68100s";
 
       };
@@ -12085,6 +12492,7 @@ rec {
         crateName = "owo-colors";
         version = "4.4.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1n59zda1s3q2md3i9gpv3vq51ssm6jfyzc8313n804mflss5pi0k";
         libName = "owo_colors";
         authors = [
@@ -12099,6 +12507,7 @@ rec {
         crateName = "parking_lot";
         version = "0.12.5";
         edition = "2021";
+        readme = "README.md";
         sha256 = "06jsqh9aqmc94j2rlm8gpccilqm6bskbd67zf6ypfc0f4m9p91ck";
         authors = [
           "Amanieu d'Antras <amanieu@gmail.com>"
@@ -12116,6 +12525,7 @@ rec {
         features = {
           "arc_lock" = [ "lock_api/arc_lock" ];
           "deadlock_detection" = [ "parking_lot_core/deadlock_detection" ];
+          "default" = [ ];
           "nightly" = [ "parking_lot_core/nightly" "lock_api/nightly" ];
           "owning_ref" = [ "lock_api/owning_ref" ];
           "serde" = [ "lock_api/serde" ];
@@ -12165,6 +12575,7 @@ rec {
         crateName = "paste";
         version = "1.0.15";
         edition = "2018";
+        readme = "README.md";
         sha256 = "02pxffpdqkapy292harq6asfjvadgp1s005fip9ljfsn9fvxgh2p";
         procMacro = true;
         authors = [
@@ -12176,6 +12587,7 @@ rec {
         crateName = "pastey";
         version = "0.2.3";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1d1mk45ma9w54ppws8x096q96qhqirxmj9j3hchj7fmi1087zrif";
         procMacro = true;
         authors = [
@@ -12215,6 +12627,7 @@ rec {
         crateName = "phf";
         version = "0.11.3";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0y6hxp1d48rx2434wgi5g8j1pr8s5jja29ha2b65435fh057imhz";
         authors = [
           "Steven Fackler <sfackler@gmail.com>"
@@ -12240,6 +12653,7 @@ rec {
         crateName = "phf";
         version = "0.12.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1dz85g1wshfca83mrq3va9rm9n8qcdjlpv1i3908y5zc9j4p6cli";
         authors = [
           "Steven Fackler <sfackler@gmail.com>"
@@ -12265,6 +12679,7 @@ rec {
         crateName = "phf";
         version = "0.13.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1pzswx5gdglgjgp4azyzwyr4gh031r0kcnpqq6jblga72z3jsmn1";
         authors = [
           "Steven Fackler <sfackler@gmail.com>"
@@ -12290,6 +12705,7 @@ rec {
         crateName = "phf_codegen";
         version = "0.11.3";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0si1n6zr93kzjs3wah04ikw8z6npsr39jw4dam8yi9czg2609y5f";
         authors = [
           "Steven Fackler <sfackler@gmail.com>"
@@ -12310,6 +12726,7 @@ rec {
         crateName = "phf_generator";
         version = "0.11.3";
         edition = "2021";
+        readme = "README.md";
         crateBin = [];
         sha256 = "0gc4np7s91ynrgw73s2i7iakhb4lzdv1gcyx7yhlc0n214a2701w";
         authors = [
@@ -12336,6 +12753,7 @@ rec {
         crateName = "phf_shared";
         version = "0.11.3";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1rallyvh28jqd9i916gk5gk2igdmzlgvv5q0l3xbf3m6y8pbrsk7";
         authors = [
           "Steven Fackler <sfackler@gmail.com>"
@@ -12357,6 +12775,7 @@ rec {
         crateName = "phf_shared";
         version = "0.12.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "10cr16wpmbjxd7w6k98sxw9yw3zxnzscybl9jzyq3digi045a006";
         authors = [
           "Steven Fackler <sfackler@gmail.com>"
@@ -12377,6 +12796,7 @@ rec {
         crateName = "phf_shared";
         version = "0.13.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0rpjchnswm0x5l4mz9xqfpw0j4w68sjvyqrdrv13h7lqqmmyyzz5";
         authors = [
           "Steven Fackler <sfackler@gmail.com>"
@@ -12397,6 +12817,7 @@ rec {
         crateName = "pin-project-lite";
         version = "0.2.17";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1kfmwvs271si96zay4mm8887v5khw0c27jc9srw1a75ykvgj54x8";
         libName = "pin_project_lite";
 
@@ -12405,6 +12826,7 @@ rec {
         crateName = "pkg-config";
         version = "0.3.34";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0j05h08nzg0q8rf6lzw7nry0b7kn7x97vc9n4hwrl52fqzxn9d7n";
         libName = "pkg_config";
         authors = [
@@ -12416,6 +12838,7 @@ rec {
         crateName = "plain";
         version = "0.2.3";
         edition = "2015";
+        readme = "README.md";
         sha256 = "19n1xbxb4wa7w891268bzf6cbwq4qvdb86bik1z129qb0xnnnndl";
         authors = [
           "jzr"
@@ -12426,6 +12849,7 @@ rec {
         crateName = "png";
         version = "0.17.16";
         edition = "2018";
+        readme = "README.md";
         sha256 = "09kmkms9fmkbkarw0lnf0scqvjwwg3r7riddag0i3q39r0pil5c2";
         authors = [
           "The image-rs Developers"
@@ -12461,6 +12885,7 @@ rec {
         crateName = "portable-atomic";
         version = "1.15.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "11csag858ndk5w4yz17h91vy53ynh67r2903gwwdn2cnilzbdj05";
         libName = "portable_atomic";
         features = {
@@ -12474,6 +12899,7 @@ rec {
         crateName = "portable-atomic-util";
         version = "0.2.8";
         edition = "2018";
+        readme = "README.md";
         sha256 = "059729m166s1ccvqfyj6lv0wz5kr4qh6yb2gphf3mk5yyfvkxaqh";
         libName = "portable_atomic_util";
         dependencies = [
@@ -12485,6 +12911,7 @@ rec {
           }
         ];
         features = {
+          "default" = [ ];
           "serde" = [ "dep:serde" ];
           "std" = [ "alloc" ];
         };
@@ -12494,6 +12921,7 @@ rec {
         crateName = "postcard";
         version = "1.1.3";
         edition = "2021";
+        readme = "README.md";
         sha256 = "094srff139n7m8g5ssq36ag6s29ikf7fgpz660x2hkj5vnsw6r37";
         authors = [
           "James Munns <james@onevariable.com>"
@@ -12554,6 +12982,7 @@ rec {
         crateName = "potential_utf";
         version = "0.1.6";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0qbndl2fpphq7mph41m11vaixs05xrh1s451wxlgap4fdnybjgnq";
         authors = [
           "The ICU4X Project Developers"
@@ -12631,6 +13060,7 @@ rec {
         crateName = "proc-macro-crate";
         version = "3.5.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0kv1g1d1zjwxlgcaba2qlshzyy32j03xic8rskqlcr5mnblsfyz6";
         libName = "proc_macro_crate";
         authors = [
@@ -12650,6 +13080,7 @@ rec {
         crateName = "proc-macro-utils";
         version = "0.10.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0wbhpdb1rp4h6f6m82ignhpb2hgji30bvdbpb0hvq0747nhhibzf";
         libName = "proc_macro_utils";
         dependencies = [
@@ -12689,6 +13120,7 @@ rec {
         crateName = "proc-macro2";
         version = "1.0.107";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1nb6ly8kp65f724kj73ippc7lvydss24sm2vagk6qpklpg4pwplq";
         libName = "proc_macro2";
         authors = [
@@ -12710,6 +13142,7 @@ rec {
         crateName = "pulp";
         version = "0.22.3";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0sj9294yb8yr6z7vdlx467cfs4vvcwnygj0p8wpfqhlnk1ds8sh4";
         authors = [
           "sarah quiñones <sarah@veganb.tw>"
@@ -12774,6 +13207,7 @@ rec {
         crateName = "pulp-wasm-simd-flag";
         version = "0.1.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0h67yf9psibw4768lihrcidsdfqiqnhrrrblbaa64fcwggh713qx";
         libName = "pulp_wasm_simd_flag";
         authors = [
@@ -12789,6 +13223,7 @@ rec {
         version = "0.29.3";
         edition = "2021";
         links = "pyo3-python";
+        readme = "README.md";
         sha256 = "0m8n3wcwiz33mghwxjkny4b6ji1g1rc16zpx46svjwvv4vx1h3bh";
         authors = [
           "PyO3 Project and Contributors <https://github.com/PyO3>"
@@ -12815,7 +13250,7 @@ rec {
           {
             name = "portable-atomic";
             packageId = "portable-atomic";
-            target = { target, features }: (!("64" == target."has_atomic" or null));
+            target = { target, features }: (!(builtins.elem "64" (target."has_atomic" or [ ])));
           }
           {
             name = "pyo3-ffi";
@@ -12885,6 +13320,7 @@ rec {
         crateName = "pyo3-async-runtimes";
         version = "0.29.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0imh79kj89hsh5b39if1w5nk847h0ci8pqg5cnn3ysiilzd6ivxk";
         libName = "pyo3_async_runtimes";
         authors = [
@@ -12937,6 +13373,7 @@ rec {
           "async-std-runtime" = [ "async-std" ];
           "attributes" = [ "pyo3-async-runtimes-macros" ];
           "clap" = [ "dep:clap" ];
+          "default" = [ ];
           "inventory" = [ "dep:inventory" ];
           "pyo3-async-runtimes-macros" = [ "dep:pyo3-async-runtimes-macros" ];
           "testing" = [ "clap" "inventory" ];
@@ -12950,6 +13387,7 @@ rec {
         crateName = "pyo3-async-runtimes-macros";
         version = "0.29.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0jkldax41nvsv49nmwb1c5pk4qg8khskl3x3rank0s1fjbrmzxzs";
         procMacro = true;
         libName = "pyo3_async_runtimes_macros";
@@ -12996,6 +13434,7 @@ rec {
           }
         ];
         features = {
+          "default" = [ ];
         };
         resolvedDefaultFeatures = [ "default" ];
       };
@@ -13004,6 +13443,7 @@ rec {
         version = "0.29.3";
         edition = "2021";
         links = "python";
+        readme = "README.md";
         sha256 = "0c43d7564azpkhz13sv70pil7wd2qaq7p5yghrqav6pjkphvih6z";
         libName = "pyo3_ffi";
         authors = [
@@ -13031,6 +13471,7 @@ rec {
           "abi3-py38" = [ "abi3-py39" ];
           "abi3-py39" = [ "abi3-py310" ];
           "abi3t-py315" = [ "abi3t" ];
+          "default" = [ ];
           "extension-module" = [ "pyo3-build-config/extension-module" ];
           "generate-import-lib" = [ "pyo3-build-config/generate-import-lib" ];
         };
@@ -13071,6 +13512,7 @@ rec {
         crateName = "pyo3-log";
         version = "0.13.4";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1kczzbf94qa9hjqgv0rb58nmbl0kis780d93svcm78qn7ayq6h7n";
         libName = "pyo3_log";
         authors = [
@@ -13180,6 +13622,7 @@ rec {
         crateName = "pythonize";
         version = "0.29.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "12gvlyg228c7d2m7h3nq6ags788j001f4k4nfjd9433f47hpdhvf";
         authors = [
           "David Hewitt <1939362+davidhewitt@users.noreply.github.com>"
@@ -13220,6 +13663,7 @@ rec {
         crateName = "qoi";
         version = "0.4.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "00c0wkb112annn2wl72ixyd78mf56p4lxkhlmsggx65l3v3n8vbz";
         authors = [
           "Ivan Smirnov <rust@ivan.smirnov.ie>"
@@ -13239,6 +13683,7 @@ rec {
         crateName = "quote";
         version = "1.0.47";
         edition = "2021";
+        readme = "README.md";
         sha256 = "00ch0yyzvv6s671ik0kcsbw8nigdaj2g3fr61kcahwx48aqlvgqz";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
@@ -13260,6 +13705,7 @@ rec {
         crateName = "quote-use";
         version = "0.8.4";
         edition = "2021";
+        readme = "README.md";
         sha256 = "07ijs29pwsj39hsg3yvmi28zwwdjjvf3diygg1hs75xljw8xn6cn";
         libName = "quote_use";
         dependencies = [
@@ -13280,6 +13726,7 @@ rec {
         crateName = "quote-use-macros";
         version = "0.8.4";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0dczm6pkbw7j6glnz30mxf5wn97vpikny6hlmfkhdp7sm9zzpsw2";
         procMacro = true;
         libName = "quote_use_macros";
@@ -13309,6 +13756,7 @@ rec {
         crateName = "r-efi";
         version = "5.3.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "03sbfm3g7myvzyylff6qaxk4z6fy76yv860yy66jiswc2m6b7kb9";
         libName = "r_efi";
         features = {
@@ -13321,6 +13769,7 @@ rec {
         crateName = "r-efi";
         version = "6.0.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1gyrl2k5fyzj9k7kchg2n296z5881lg7070msabid09asp3wkp7q";
         libName = "r_efi";
         features = {
@@ -13332,6 +13781,7 @@ rec {
         crateName = "radium";
         version = "0.7.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "02cxfi3ky3c4yhyqx9axqwhyaca804ws46nn4gc1imbk94nzycyw";
         authors = [
           "Nika Layzell <nika@thelayzells.com>"
@@ -13343,6 +13793,7 @@ rec {
         crateName = "rand";
         version = "0.10.3";
         edition = "2024";
+        readme = "README.md";
         sha256 = "1bxlhj4m9zrgfgk1yirf0nny86izrngscydfx9w387n9rfbgpjb5";
         authors = [
           "The Rand Project Developers"
@@ -13382,6 +13833,7 @@ rec {
         crateName = "rand";
         version = "0.8.8";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0k3d9psya5icpiylff1w1wjbnc3q4pb1953n1iw7gbr61ggcfn70";
         authors = [
           "The Rand Project Developers"
@@ -13423,6 +13875,7 @@ rec {
         crateName = "rand";
         version = "0.9.5";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0hbvllk8g28mqjld6hqmckk69w296qpzg95whm3didsyg46ivvxr";
         authors = [
           "The Rand Project Developers"
@@ -13455,6 +13908,7 @@ rec {
         crateName = "rand_chacha";
         version = "0.3.1";
         edition = "2018";
+        readme = "README.md";
         sha256 = "123x2adin558xbhvqb8w4f6syjsdkmqff8cxwhmjacpsl1ihmhg6";
         authors = [
           "The Rand Project Developers"
@@ -13485,6 +13939,7 @@ rec {
         crateName = "rand_chacha";
         version = "0.9.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1jr5ygix7r60pz0s1cv3ms1f6pd1i9pcdmnxzzhjc3zn3mgjn0nk";
         authors = [
           "The Rand Project Developers"
@@ -13522,6 +13977,7 @@ rec {
         crateName = "rand_core";
         version = "0.10.1";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0s9wiacxrr100icl7i41308gcj85nlcclrc5jx1jd6p10dhigf33";
         authors = [
           "The Rand Project Developers"
@@ -13532,6 +13988,7 @@ rec {
         crateName = "rand_core";
         version = "0.6.4";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0b4j2v4cb5krak1pv6kakv4sz6xcwbrmy2zckc32hsigbrwy82zc";
         authors = [
           "The Rand Project Developers"
@@ -13556,6 +14013,7 @@ rec {
         crateName = "rand_core";
         version = "0.9.5";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0g6qc5r3f0hdmz9b11nripyp9qqrzb0xqk9piip8w8qlvqkcibvn";
         authors = [
           "The Rand Project Developers"
@@ -13579,6 +14037,7 @@ rec {
         crateName = "rand_distr";
         version = "0.6.0";
         edition = "2024";
+        readme = "README.md";
         sha256 = "1n61c943yzpwxkirxmvagnwj5fwyyh1kq9a59pg2kwfc0ckiqhsd";
         authors = [
           "The Rand Project Developers"
@@ -13615,6 +14074,7 @@ rec {
         crateName = "raw-cpuid";
         version = "11.6.0";
         edition = "2018";
+        readme = "README.md";
         crateBin = [];
         sha256 = "11j1lmrjqqnc43bxkrz0xai1g9piw3z9aap53qsj8cnpb7fd1329";
         libName = "raw_cpuid";
@@ -13652,6 +14112,7 @@ rec {
         crateName = "rayon";
         version = "1.12.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0vcj63xgnk72c30vdrak7dhl53snnaqv9x2faf1d94hzg1kb2fgv";
         dependencies = [
           {
@@ -13672,6 +14133,7 @@ rec {
         crateName = "rayon-cond";
         version = "0.4.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "13s38wvsmmb2ak6ljdcqnw3cg5biaa5lmlc3h5pa1rx3az7x0r19";
         libName = "rayon_cond";
         authors = [
@@ -13698,6 +14160,7 @@ rec {
         version = "1.13.0";
         edition = "2021";
         links = "rayon-core";
+        readme = "README.md";
         sha256 = "14dbr0sq83a6lf1rfjq5xdpk5r6zgzvmzs5j6110vlv2007qpq92";
         libName = "rayon_core";
         dependencies = [
@@ -13718,6 +14181,7 @@ rec {
         crateName = "realfft";
         version = "3.5.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0xw6xbb02kkk7rhp8xh7pa6q5wzvy7llcb1l2s8hi7drvn7k68gq";
         authors = [
           "HEnquist <henrik.enquist@gmail.com>"
@@ -13742,11 +14206,13 @@ rec {
         crateName = "reborrow";
         version = "0.5.5";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0c14ccj3fdf47a1ya21bkxqv7s2hxrcfhaw98aqd6jqg029i2983";
         authors = [
           "sarah <>"
         ];
         features = {
+          "default" = [ ];
           "derive" = [ "reborrow-derive" ];
           "reborrow-derive" = [ "dep:reborrow-derive" ];
         };
@@ -13756,6 +14222,7 @@ rec {
         crateName = "redox_syscall";
         version = "0.5.18";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0b9n38zsxylql36vybw18if68yc9jczxmbyzdwyhb9sifmag4azd";
         libName = "syscall";
         authors = [
@@ -13778,6 +14245,7 @@ rec {
         crateName = "redox_users";
         version = "0.5.3";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1h4g0g0zlyvqf40kf420812bcw5g9gqvjrqc9cly2yhszz06bp30";
         authors = [
           "Jose Narvaez <goyox86@gmail.com>"
@@ -13807,6 +14275,7 @@ rec {
         crateName = "ref-cast";
         version = "1.0.27";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1hv5sf0j7b65gz2g57c3wp0fzr5r3807dywf6fap455lwjs0yi3y";
         libName = "ref_cast";
         authors = [
@@ -13850,6 +14319,7 @@ rec {
         crateName = "referencing";
         version = "0.29.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1p2s7xl4f7frly9d68qsnqx5433ir1cqlkcbch091bazccx4p9j0";
         authors = [
           "Dmitry Dygalo <dmitry@dygalo.dev>"
@@ -13883,6 +14353,7 @@ rec {
           }
         ];
         features = {
+          "default" = [ ];
           "retrieve-async" = [ "dep:async-trait" "dep:futures" ];
         };
         resolvedDefaultFeatures = [ "default" ];
@@ -13891,6 +14362,7 @@ rec {
         crateName = "referencing";
         version = "0.57.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0gkvc9mhq343n6zgx8vsq666p77m1jwiz2yzfig31vagpsc6fvxh";
         authors = [
           "Dmitry Dygalo <dmitry@dygalo.dev>"
@@ -13939,6 +14411,7 @@ rec {
           }
         ];
         features = {
+          "default" = [ ];
           "retrieve-async" = [ "dep:async-trait" "dep:futures" ];
         };
         resolvedDefaultFeatures = [ "default" ];
@@ -13947,6 +14420,7 @@ rec {
         crateName = "regex";
         version = "1.13.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1391a0a4100ik8cp7l577p3ip3haqq03rd9c5vdr7vcfdixj687h";
         authors = [
           "The Rust Project Developers"
@@ -14005,6 +14479,7 @@ rec {
         crateName = "regex-automata";
         version = "0.4.18";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1cml0rm0ssqfkibh9nh3gy4b6hbsbicj1rihpwf2a4v4nawm71dd";
         libName = "regex_automata";
         authors = [
@@ -14066,6 +14541,7 @@ rec {
         crateName = "regex-syntax";
         version = "0.8.11";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1m25h5q2wp976fb9gc3dsc9l99svcvd5cri8lncb51c46ydgzxnn";
         libName = "regex_syntax";
         authors = [
@@ -14084,6 +14560,7 @@ rec {
         version = "0.17.14";
         edition = "2021";
         links = "ring_core_0_17_14_";
+        readme = "README.md";
         sha256 = "1dw32gv19ccq4hsx3ribhpdzri1vnrlcfqb2vj41xn4l49n9ws54";
         dependencies = [
           {
@@ -14144,6 +14621,7 @@ rec {
         crateName = "rubato";
         version = "0.16.2";
         edition = "2021";
+        readme = "README.md";
         sha256 = "18anbvy8kfc640vxbf7iw6jxk160p7z4bdmfh80gs745k6b0jn2j";
         authors = [
           "HEnquist <henrik.enquist@gmail.com>"
@@ -14187,6 +14665,7 @@ rec {
         crateName = "ruff_python_ast";
         version = "0.0.9";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0bcwfrgkc65d8zr62c7s1q5a1y7522p6hsamvwsh4sx7ywgnxa9c";
         authors = [
           "Charlie Marsh <charlie.r.marsh@gmail.com>"
@@ -14264,6 +14743,7 @@ rec {
         crateName = "ruff_python_codegen";
         version = "0.0.9";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0y1vab2var549vfgmpmix15y3bms432cm3h61xhk37pn6n7jfq6i";
         authors = [
           "Charlie Marsh <charlie.r.marsh@gmail.com>"
@@ -14296,6 +14776,7 @@ rec {
         crateName = "ruff_python_literal";
         version = "0.0.9";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0qsn503f45jhqv29d1c2gf9kncf9idm8k9gdm6bmqd504aljbvv6";
         authors = [
           "Charlie Marsh <charlie.r.marsh@gmail.com>"
@@ -14325,6 +14806,7 @@ rec {
         crateName = "ruff_python_parser";
         version = "0.0.9";
         edition = "2024";
+        readme = "README.md";
         sha256 = "13b2j0v07a27rzcvqnihp729zngk2zxdgsabaw3i0crksh43dxhw";
         authors = [
           "Charlie Marsh <charlie.r.marsh@gmail.com>"
@@ -14404,6 +14886,7 @@ rec {
         crateName = "ruff_python_stdlib";
         version = "0.0.9";
         edition = "2024";
+        readme = "README.md";
         sha256 = "1g2myl3mr8zj8dja7vmbixcyz1g8ndyjrbiqkaiza1fqwvcfilfb";
         authors = [
           "Charlie Marsh <charlie.r.marsh@gmail.com>"
@@ -14424,6 +14907,7 @@ rec {
         crateName = "ruff_python_trivia";
         version = "0.0.9";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0gan9nvrdmiqn6pciwg3150wsqgscbr2rm63bksz9nb8yd74a8fb";
         authors = [
           "Charlie Marsh <charlie.r.marsh@gmail.com>"
@@ -14456,6 +14940,7 @@ rec {
         crateName = "ruff_source_file";
         version = "0.0.9";
         edition = "2024";
+        readme = "README.md";
         sha256 = "1wv0p30iq7f0k492n6qngipcld1mjk323ic82mj4nx19kd7hfywx";
         authors = [
           "Charlie Marsh <charlie.r.marsh@gmail.com>"
@@ -14479,6 +14964,7 @@ rec {
         crateName = "ruff_text_size";
         version = "0.0.9";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0jcxaj7hfbkhinijy4gh6djfcfpyalkfvgvr7vpy3hs2f19fai09";
         authors = [
           "Charlie Marsh <charlie.r.marsh@gmail.com>"
@@ -14502,6 +14988,7 @@ rec {
         crateName = "rustc-demangle";
         version = "0.1.28";
         edition = "2015";
+        readme = "README.md";
         sha256 = "1sr083jamg89zcxmchia1pdn584smsy2r32kk9q30a5vm3zmcjxp";
         libName = "rustc_demangle";
         authors = [
@@ -14516,6 +15003,7 @@ rec {
         crateName = "rustc-hash";
         version = "2.1.3";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0bbla578m87qmf3yr55q49l97gxn7z0ha1dwqlnvwwc58ad7y7kb";
         libName = "rustc_hash";
         authors = [
@@ -14531,6 +15019,7 @@ rec {
         crateName = "rustc_version";
         version = "0.4.1";
         edition = "2018";
+        readme = "README.md";
         sha256 = "14lvdsmr5si5qbqzrajgb6vfn69k0sfygrvfvr2mps26xwi3mjyg";
         dependencies = [
           {
@@ -14544,6 +15033,7 @@ rec {
         crateName = "rustfft";
         version = "6.4.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "12fvi8naf08vc0c1lg3hfikcl4d6vcvh0s48iiwl27z9jfc5znr1";
         authors = [
           "Allen Welkie <allen.welkie at gmail>"
@@ -14584,6 +15074,7 @@ rec {
         crateName = "rustix";
         version = "1.1.5";
         edition = "2021";
+        readme = "README.md";
         sha256 = "17b2srw7rcqmrs1shj89g8i3r1447lihv7qrbxvp11j1psxgl7l9";
         authors = [
           "Dan Gohman <dev@sunfishcode.online>"
@@ -14691,6 +15182,7 @@ rec {
         crateName = "rustls";
         version = "0.23.46";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1pwg7i8drr70374amj96952cils9mpwyijd5rx1mqdp9q3c3pqa8";
         dependencies = [
           {
@@ -14760,6 +15252,7 @@ rec {
         crateName = "rustls-pki-types";
         version = "1.15.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "15hakk4pcvr5278cazgw9qf2r7gdg09rg5pivbyd3dbyih12aj9g";
         libName = "rustls_pki_types";
         dependencies = [
@@ -14782,6 +15275,7 @@ rec {
         crateName = "rustls-webpki";
         version = "0.103.16";
         edition = "2021";
+        readme = "README.md";
         sha256 = "10djm2f00xzi5qlbcfqjhhn2smk2h9aw8b4l74qncz4xsfvb2hs4";
         libName = "webpki";
         dependencies = [
@@ -14817,6 +15311,7 @@ rec {
         crateName = "rustversion";
         version = "1.0.23";
         edition = "2018";
+        readme = "README.md";
         sha256 = "07z2a843fs80fawwflj9jwn49k9b0bd0dhhbvy0ar69vaxd72m6g";
         procMacro = true;
         build = "build/build.rs";
@@ -14829,6 +15324,7 @@ rec {
         crateName = "ryu";
         version = "1.0.23";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0zs70sg00l2fb9jwrf6cbkdyscjs53anrvai2hf7npyyfi5blx4p";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
@@ -14841,6 +15337,7 @@ rec {
         crateName = "safetensors";
         version = "0.8.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0ipqsw5i8v2pxqn54d4hhc62r2rfxm2i6d3lqg1s29yb56w7kc3r";
         dependencies = [
           {
@@ -14881,6 +15378,7 @@ rec {
         crateName = "same-file";
         version = "1.0.6";
         edition = "2018";
+        readme = "README.md";
         sha256 = "00h5j1w87dmhnvbv9l8bic3y7xxsnjmssvifw2ayvgx9mb1ivz4k";
         libName = "same_file";
         authors = [
@@ -14899,6 +15397,7 @@ rec {
         crateName = "scopeguard";
         version = "1.2.0";
         edition = "2015";
+        readme = "README.md";
         sha256 = "0jcz9sd47zlsgcnm1hdw0664krxwb5gczlif4qngj2aif8vky54l";
         authors = [
           "bluss"
@@ -14911,6 +15410,7 @@ rec {
         crateName = "scroll";
         version = "0.12.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "19mix9vm4k23jkknpgbi0ylmhpf2hnlpzzrfj9wqcj88lj55kf3a";
         authors = [
           "m4b <m4b.github.io@gmail.com>"
@@ -14933,6 +15433,7 @@ rec {
         crateName = "scroll";
         version = "0.13.0";
         edition = "2024";
+        readme = "README.md";
         sha256 = "1pbs3vxhrxcvj9hbjw4hiijbqlz0lkfxc9351mv34hcb4ka7q9f1";
         authors = [
           "m4b <m4b.github.io@gmail.com>"
@@ -14955,6 +15456,7 @@ rec {
         crateName = "scroll_derive";
         version = "0.12.1";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0gb89b1yr8a6jwp4rcm00xqry6ajvmfywsm7bf5f42a686yfm0qp";
         procMacro = true;
         authors = [
@@ -14982,6 +15484,7 @@ rec {
         crateName = "scroll_derive";
         version = "0.13.2";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0j4iqc70yyrvxy9a6q25sg61f90ijjd5xza7mg0bqpfn5qw6m8z1";
         procMacro = true;
         authors = [
@@ -15009,6 +15512,7 @@ rec {
         crateName = "semver";
         version = "1.0.28";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1kaimrpy876bcgi8bfj0qqfxk77zm9iz2zhn1hp9hj685z854y4a";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
@@ -15039,6 +15543,7 @@ rec {
         crateName = "sentencepiece-rs";
         version = "0.2.2";
         edition = "2024";
+        readme = "README.md";
         sha256 = "1s6pw4nm7vxzcp09nbx9djb3sgaly5d00ngd4y3npmmz8lwlii3b";
         libName = "sentencepiece_rs";
 
@@ -15047,6 +15552,7 @@ rec {
         crateName = "serde";
         version = "1.0.229";
         edition = "2021";
+        readme = "crates-io.md";
         sha256 = "1fp04fq4a79bpm61xz1zy0pbz4kpc7d771zii1k3inmszq55jj21";
         authors = [
           "Erick Tryzelaar <erick.tryzelaar@gmail.com>"
@@ -15080,6 +15586,7 @@ rec {
         crateName = "serde_core";
         version = "1.0.229";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0j1ajiha76h3nmd976il9li6975k121xa7jb39ws8n0yqp4s5p37";
         authors = [
           "Erick Tryzelaar <erick.tryzelaar@gmail.com>"
@@ -15107,6 +15614,7 @@ rec {
         crateName = "serde_derive";
         version = "1.0.229";
         edition = "2021";
+        readme = "crates-io.md";
         sha256 = "0j4k63i7h1bikxwz2c89ig0hrwbnl9mz1czn85xx99x5cc9dg9g7";
         procMacro = true;
         authors = [
@@ -15134,6 +15642,7 @@ rec {
           }
         ];
         features = {
+          "default" = [ ];
         };
         resolvedDefaultFeatures = [ "default" ];
       };
@@ -15141,6 +15650,7 @@ rec {
         crateName = "serde_json";
         version = "1.0.154";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1mjby21g8fxhrsfp73yz8wg6n2f4h23ah0nczds409l53f5wrsg7";
         dependencies = [
           {
@@ -15200,6 +15710,7 @@ rec {
         crateName = "serde_path_to_error";
         version = "0.1.20";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0mxls44p2ycmnxh03zpnlxxygq42w61ws7ir7r0ba6rp5s1gza8h";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
@@ -15234,6 +15745,7 @@ rec {
         crateName = "serde_spanned";
         version = "0.6.9";
         edition = "2021";
+        readme = "README.md";
         sha256 = "18vmxq6qfrm110caszxrzibjhy2s54n1g5w1bshxq9kjmz7y0hdz";
         dependencies = [
           {
@@ -15257,6 +15769,7 @@ rec {
         crateName = "serde_spanned";
         version = "1.1.2";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0b0crd16vvp0n81pgh0ldi3apld0ph5ywsrml80y5v2ynnz26xaf";
         dependencies = [
           {
@@ -15278,6 +15791,7 @@ rec {
         crateName = "serde_urlencoded";
         version = "0.7.1";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1zgklbdaysj3230xivihs30qi5vkhigg323a9m62k8jwf4a1qjfk";
         authors = [
           "Anthony Ramine <n.oxyde@gmail.com>"
@@ -15306,6 +15820,7 @@ rec {
         crateName = "serde_yaml";
         version = "0.9.34+deprecated";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0isba1fjyg3l6rxk156k600ilzr8fp7crv82rhal0rxz5qd1m2va";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
@@ -15338,6 +15853,7 @@ rec {
         crateName = "serial_test";
         version = "2.0.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0b9v0csv9wxl1gcjq99plwimxbmhgr6kzbwqyb457qh3d22xsmhf";
         authors = [
           "Tom Parker-Shemilt <palfrey@tevp.net>"
@@ -15389,6 +15905,7 @@ rec {
         crateName = "serial_test_derive";
         version = "2.0.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "13zvd5ds76hhjn3z0axc05n15lzpxpz77jcykic8q5knhlbjklci";
         procMacro = true;
         authors = [
@@ -15417,6 +15934,7 @@ rec {
         crateName = "sha1";
         version = "0.10.7";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1f632d529qzz95yrprr632w1fxqkrv6b6jksjc11vnzl049lay59";
         authors = [
           "RustCrypto Developers"
@@ -15454,6 +15972,7 @@ rec {
         crateName = "sha1";
         version = "0.11.0";
         edition = "2024";
+        readme = "README.md";
         sha256 = "05025pf8d8zr2qq5xyh5m3wqls1fn7813gz1mfs7551mk724rk5a";
         authors = [
           "RustCrypto Developers"
@@ -15492,6 +16011,7 @@ rec {
         crateName = "sha2";
         version = "0.11.1";
         edition = "2024";
+        readme = "README.md";
         sha256 = "06ddr559jvwx17d7847l6i1g4hrlwy39j0yimjwwfskxxfdhdms7";
         authors = [
           "RustCrypto Developers"
@@ -15530,6 +16050,7 @@ rec {
         crateName = "sharded-slab";
         version = "0.1.7";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1xipjr4nqsgw34k7a2cgj9zaasl2ds6jwn89886kww93d32a637l";
         libName = "sharded_slab";
         authors = [
@@ -15549,6 +16070,7 @@ rec {
         crateName = "shlex";
         version = "2.0.1";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1fjsll1cd7d2bcpdij9kd6w62rpbc7qqzvydvs021vsmr1cxvypq";
         authors = [
           "comex <comexk@gmail.com>"
@@ -15567,6 +16089,7 @@ rec {
         crateName = "signal-hook-registry";
         version = "1.4.8";
         edition = "2015";
+        readme = "README.md";
         sha256 = "06vc7pmnki6lmxar3z31gkyg9cw7py5x9g7px70gy2hil75nkny4";
         libName = "signal_hook_registry";
         authors = [
@@ -15589,6 +16112,7 @@ rec {
         crateName = "simd-adler32";
         version = "0.3.10";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1sny4y2qa5mwyxx5x59ln2p02vsdh92004njlslnx98imjc9489s";
         libName = "simd_adler32";
         authors = [
@@ -15603,6 +16127,7 @@ rec {
         crateName = "simdutf8";
         version = "0.1.5";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0vmpf7xaa0dnaikib5jlx6y4dxd3hxqz6l830qb079g7wcsgxag3";
         authors = [
           "Hans Kratz <hans@appfour.com>"
@@ -15616,6 +16141,7 @@ rec {
         crateName = "similar";
         version = "2.7.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1aidids7ymfr96s70232s6962v5g9l4zwhkvcjp4c5hlb6b5vfxv";
         authors = [
           "Armin Ronacher <armin.ronacher@active-4.com>"
@@ -15639,6 +16165,7 @@ rec {
         crateName = "siphasher";
         version = "1.0.4";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0mn28y43123jdpskdn6r9wibmn066f7h30zkkqn88bd6hj8zxx1k";
         authors = [
           "Frank Denis <github@pureftpd.org>"
@@ -15656,6 +16183,7 @@ rec {
         crateName = "slab";
         version = "0.4.12";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1xcwik6s6zbd3lf51kkrcicdq2j4c1fw0yjdai2apy9467i0sy8c";
         authors = [
           "Carl Lerche <me@carllerche.com>"
@@ -15670,6 +16198,7 @@ rec {
         crateName = "smallvec";
         version = "1.16.3";
         edition = "2018";
+        readme = "README.md";
         sha256 = "06z0akmcq2zc9qg22dxda298p50gg3di5ggl3y2nllag8ypwhgav";
         authors = [
           "The Servo Project Developers"
@@ -15698,6 +16227,7 @@ rec {
         crateName = "smawk";
         version = "0.3.3";
         edition = "2024";
+        readme = "README.md";
         sha256 = "006id1vx7vv7vdnmj0ss5dla34ggymlavv9b5wb4vfws947zpqp8";
         authors = [
           "Martin Geisler <martin@geisler.net>"
@@ -15710,6 +16240,7 @@ rec {
         crateName = "socket2";
         version = "0.6.5";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1m7diygswpvlpvrxd6ap169nxgax014jr8220nqlr3bzyb3y5lf3";
         authors = [
           "Alex Crichton <alex@alexcrichton.com>"
@@ -15736,6 +16267,7 @@ rec {
         crateName = "speedate";
         version = "0.17.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "03h6dl2x5s22817jl41nps9b1v2hxpjvgplll3r17qmmf306k85b";
         authors = [
           "Samuel Colvin <s@muelcolvin.com>"
@@ -15761,6 +16293,7 @@ rec {
         crateName = "spin";
         version = "0.9.9";
         edition = "2015";
+        readme = "README.md";
         sha256 = "03psal0vh1xdxp7agphw09p7kf50v3bj1zshijq1s5bkdd7jcqrp";
         authors = [
           "Mathijs van de Nes <git@mathijs.vd-nes.nl>"
@@ -15794,6 +16327,7 @@ rec {
         crateName = "spm_precompiled";
         version = "0.1.4";
         edition = "2018";
+        readme = "./README.md";
         sha256 = "09pkdk2abr8xf4pb9kq3rk80dgziq6vzfk7aywv3diik82f6jlaq";
         authors = [
           "Nicolas Patry <patry.nicolas@protonmail.com>"
@@ -15823,6 +16357,7 @@ rec {
         crateName = "stable_deref_trait";
         version = "1.2.1";
         edition = "2015";
+        readme = "README.md";
         sha256 = "15h5h73ppqyhdhx6ywxfj88azmrpml9gl6zp3pwy2malqa6vxqkc";
         authors = [
           "Robert Grosse <n210241048576@gmail.com>"
@@ -15837,6 +16372,7 @@ rec {
         crateName = "static_assertions";
         version = "1.1.0";
         edition = "2015";
+        readme = "README.md";
         sha256 = "0gsl6xmw10gvn3zs1rv99laj5ig7ylffnh71f9l34js4nr4r7sx2";
         authors = [
           "Nikolai Vazquez"
@@ -15848,6 +16384,7 @@ rec {
         crateName = "strength_reduce";
         version = "0.2.4";
         edition = "2015";
+        readme = "README.md";
         sha256 = "10jdq9dijjdkb20wg1dmwg447rnj37jbq0mwvbadvqi2gys5x2gy";
         authors = [
           "Elliott Mahler <join.together@gmail.com>"
@@ -15858,6 +16395,7 @@ rec {
         crateName = "strsim";
         version = "0.11.1";
         edition = "2015";
+        readme = "README.md";
         sha256 = "0kzvqlw8hxqb7y598w1s0hxlnmi84sg5vsipp3yg5na5d1rvba3x";
         authors = [
           "Danny Guo <danny@dannyguo.com>"
@@ -15869,6 +16407,7 @@ rec {
         crateName = "strum";
         version = "0.26.3";
         edition = "2018";
+        readme = "README.md";
         sha256 = "01lgl6jvrf4j28v5kmx9bp480ygf1nhvac8b4p7rcj9hxw50zv4g";
         authors = [
           "Peter Glotfelty <peter.glotfelty@microsoft.com>"
@@ -15885,6 +16424,7 @@ rec {
         crateName = "strum";
         version = "0.27.2";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1ksb9jssw4bg9kmv9nlgp2jqa4vnsa3y4q9zkppvl952q7vdc8xg";
         authors = [
           "Peter Glotfelty <peter.glotfelty@microsoft.com>"
@@ -15908,6 +16448,7 @@ rec {
         crateName = "strum";
         version = "0.28.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1ggr0if083c1mz9w33hkdjsp0iqk2fz9n49bvb73knwihydxwa4n";
         authors = [
           "Peter Glotfelty <peter.glotfelty@microsoft.com>"
@@ -15931,6 +16472,7 @@ rec {
         crateName = "strum_macros";
         version = "0.26.4";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1gl1wmq24b8md527cpyd5bw9rkbqldd7k1h38kf5ajd2ln2ywssc";
         procMacro = true;
         authors = [
@@ -15965,6 +16507,7 @@ rec {
         crateName = "strum_macros";
         version = "0.27.2";
         edition = "2021";
+        readme = "README.md";
         sha256 = "19xwikxma0yi70fxkcy1yxcv0ica8gf3jnh5gj936jza8lwcx5bn";
         procMacro = true;
         authors = [
@@ -15995,6 +16538,7 @@ rec {
         crateName = "strum_macros";
         version = "0.28.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0r7n6v5b3x85m52isyc8wq78irmr22g0hmj1xn3pbq8f4yhfx1db";
         procMacro = true;
         authors = [
@@ -16025,6 +16569,7 @@ rec {
         crateName = "subtle";
         version = "2.6.1";
         edition = "2018";
+        readme = "README.md";
         sha256 = "14ijxaymghbl1p0wql9cib5zlwiina7kall6w7g89csprkgbvhhk";
         authors = [
           "Isis Lovecruft <isis@patternsinthevoid.net>"
@@ -16038,6 +16583,7 @@ rec {
         crateName = "supports-color";
         version = "3.0.2";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1mk7r2j6l7zmqk3pg7av0l6viq413lmk1vz4bjnf9lnq5liwfky6";
         libName = "supports_color";
         authors = [
@@ -16055,6 +16601,7 @@ rec {
         crateName = "supports-hyperlinks";
         version = "3.2.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "14byz5m3mcfz8jcg3vd639sp5qvd6svs05di40qvik0i7d9bd5p3";
         libName = "supports_hyperlinks";
         authors = [
@@ -16066,6 +16613,7 @@ rec {
         crateName = "supports-unicode";
         version = "3.0.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1qpc344453x3ai4k9iygxnbk6lr2nw5jflj8ns5q3dbcmwq1lh5p";
         libName = "supports_unicode";
         authors = [
@@ -16077,6 +16625,7 @@ rec {
         crateName = "symphonia-bundle-mp3";
         version = "0.5.5";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1vapgi7haxmi4fnf09rvc4z6q24136m5gsg3k73ymxbbnmmxswj8";
         libName = "symphonia_bundle_mp3";
         authors = [
@@ -16109,6 +16658,7 @@ rec {
         crateName = "symphonia-core";
         version = "0.5.5";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1by293wrwb37as89fx8qzr1klvq6l5jw1pbyz1zvpxmpg57wq07a";
         libName = "symphonia_core";
         authors = [
@@ -16137,6 +16687,7 @@ rec {
           }
         ];
         features = {
+          "default" = [ ];
           "opt-simd" = [ "opt-simd-sse" "opt-simd-avx" "opt-simd-neon" ];
           "opt-simd-avx" = [ "rustfft/avx" ];
           "opt-simd-neon" = [ "rustfft/neon" ];
@@ -16149,6 +16700,7 @@ rec {
         crateName = "symphonia-metadata";
         version = "0.5.5";
         edition = "2018";
+        readme = "README.md";
         sha256 = "05kbkshrzqj83mlbkdwxkgkjzmhb3q99xm4rzid6xzlz5gs6yc1n";
         libName = "symphonia_metadata";
         authors = [
@@ -16178,6 +16730,7 @@ rec {
         crateName = "syn";
         version = "1.0.109";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0ds2if4600bd59wsv7jjgfkayfzy3hnazs394kz6zdkmna8l3dkj";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
@@ -16212,6 +16765,7 @@ rec {
         crateName = "syn";
         version = "2.0.119";
         edition = "2021";
+        readme = "README.md";
         sha256 = "15vjy620l91a3q4n4f4gzhnflmdr6pnm38v2m6cpk86i8av32a47";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
@@ -16245,6 +16799,7 @@ rec {
         crateName = "syn";
         version = "3.0.9";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0fw28lhl90kls24q2h2sp39yjb0lsvz5cwh9fd3f3w3v9kp8v36p";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
@@ -16278,6 +16833,7 @@ rec {
         crateName = "sync_wrapper";
         version = "1.0.2";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0qvjyasd6w18mjg5xlaq5jgy84jsjfsvmnn12c13gypxbv75dwhb";
         authors = [
           "Actyx AG <developer@actyx.io>"
@@ -16291,6 +16847,7 @@ rec {
         crateName = "synstructure";
         version = "0.14.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "00kzyz38xqvs7x1dn6rp64y0ckly4m7ywf3qk3qkgqfzs3nh85wh";
         authors = [
           "Nika Layzell <nika@thelayzells.com>"
@@ -16323,6 +16880,7 @@ rec {
         crateName = "tap";
         version = "1.0.1";
         edition = "2015";
+        readme = "README.md";
         sha256 = "0sc3gl4nldqpvyhqi3bbd0l9k7fngrcl4zs47n314nqqk4bpx4sm";
         authors = [
           "Elliott Linder <elliott.darfink@gmail.com>"
@@ -16334,12 +16892,14 @@ rec {
         crateName = "target-lexicon";
         version = "0.13.5";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1jm6lmf9hsn7ri2d6v9gg6fy24lylhskh6pbxh71f82wdxd97dmd";
         libName = "target_lexicon";
         authors = [
           "Dan Gohman <sunfish@mozilla.com>"
         ];
         features = {
+          "default" = [ ];
           "serde" = [ "dep:serde" ];
           "serde_support" = [ "serde" "std" ];
         };
@@ -16349,6 +16909,7 @@ rec {
         crateName = "tempfile";
         version = "3.27.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1gblhnyfjsbg9wjg194n89wrzah7jy3yzgnyzhp56f3v9jd7wj9j";
         authors = [
           "Steven Allen <steven@stebalien.com>"
@@ -16397,6 +16958,7 @@ rec {
         crateName = "terminal_size";
         version = "0.4.4";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0x4839vhhpzacc42rqj2wjhivlhlggzz3890b0c5pmyb3j11n2i3";
         authors = [
           "Andrew Chin <achin@eminence32.net>"
@@ -16421,6 +16983,7 @@ rec {
         crateName = "textwrap";
         version = "0.16.4";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0jfdxds0k50c3cy5a2s31l37lzp55r0iw75ry9vsb05w79navkvf";
         dependencies = [
           {
@@ -16459,6 +17022,7 @@ rec {
         crateName = "thin-vec";
         version = "0.2.21";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0gm6kc1z58h5gaw2ad5pbvkpbm6gprkf4dwx757lmjrqhyxbk96n";
         libName = "thin_vec";
         authors = [
@@ -16475,6 +17039,7 @@ rec {
         crateName = "thiserror";
         version = "1.0.69";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0lizjay08agcr5hs9yfzzj6axs53a2rgx070a1dsi3jpkcrzbamn";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
@@ -16491,6 +17056,7 @@ rec {
         crateName = "thiserror";
         version = "2.0.21";
         edition = "2021";
+        readme = "README.md";
         sha256 = "17hq1lh5dyr3bkc7zzjrbrp4qgkvhc48kgq1n5fdxkindaw2rr89";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
@@ -16562,6 +17128,7 @@ rec {
         crateName = "thread_local";
         version = "1.1.10";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0w20g2pfdcp8pz3gds0bzksv6mxk802szca8qlr3701jdm69rn8s";
         authors = [
           "Amanieu d'Antras <amanieu@gmail.com>"
@@ -16579,6 +17146,7 @@ rec {
         crateName = "threadpool";
         version = "1.8.1";
         edition = "2015";
+        readme = "README.md";
         sha256 = "1amgfyzvynbm8pacniivzq9r0fh3chhs7kijic81j76l6c5ycl6h";
         authors = [
           "The Rust Project Developers"
@@ -16597,6 +17165,7 @@ rec {
         crateName = "tiff";
         version = "0.9.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0ghyxlz566dzc3scvgmzys11dhq2ri77kb8sznjakijlxby104xs";
         authors = [
           "The image-rs Developers"
@@ -16623,6 +17192,7 @@ rec {
         crateName = "tinystr";
         version = "0.8.5";
         edition = "2021";
+        readme = "README.md";
         sha256 = "06l0g5wy57a43bd1qvk92xd5dpnz3qk949vbx3wmhk8m73141j5b";
         authors = [
           "The ICU4X Project Developers"
@@ -16659,6 +17229,7 @@ rec {
         crateName = "tinyvec";
         version = "1.13.3";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1vphg4gnlpykjy5h4v7r8nl38ij4zr9qyh7qd34ddvwjyqaa6g7x";
         authors = [
           "Lokathor <zefria@gmail.com>"
@@ -16667,6 +17238,7 @@ rec {
           "arbitrary" = [ "dep:arbitrary" ];
           "bin-proto" = [ "dep:bin-proto" ];
           "borsh" = [ "dep:borsh" ];
+          "default" = [ ];
           "defmt" = [ "dep:defmt" ];
           "generic-array" = [ "dep:generic-array" ];
           "latest_stable_rust" = [ "rustc_1_61" ];
@@ -16682,6 +17254,7 @@ rec {
         crateName = "tokenizers";
         version = "0.23.2";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1z4wjq8bdbm3p3c975yfnb1vn785qg6dc0ddic9wrbqqhzlgdyvs";
         authors = [
           "Anthony MOI <m.anthony.moi@gmail.com>"
@@ -16814,6 +17387,7 @@ rec {
         crateName = "tokio";
         version = "1.54.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "18wn0c3yvy6ld8yis0fw6rqkc4rwnmv5mav4fan6zljqa8jx6bxm";
         authors = [
           "Tokio Contributors <team@tokio.rs>"
@@ -16910,6 +17484,7 @@ rec {
         ];
         features = {
           "bytes" = [ "dep:bytes" ];
+          "default" = [ ];
           "full" = [ "fs" "io-util" "io-std" "macros" "net" "parking_lot" "process" "rt" "rt-multi-thread" "signal" "sync" "time" ];
           "io-uring" = [ "dep:io-uring" "libc" "mio/os-poll" "mio/os-ext" "dep:slab" ];
           "io-util" = [ "bytes" ];
@@ -16935,6 +17510,7 @@ rec {
         crateName = "tokio-macros";
         version = "2.7.2";
         edition = "2021";
+        readme = "README.md";
         sha256 = "03kvy2r5gr4zccm4vdx8vvv3q69kbjc1b006rs11aibz74m3lxvq";
         procMacro = true;
         libName = "tokio_macros";
@@ -16962,6 +17538,7 @@ rec {
         crateName = "tokio-stream";
         version = "0.1.19";
         edition = "2021";
+        readme = "README.md";
         sha256 = "02s2ag7j40z8kx3yjy2g28l1wangawp3f1wlnwk7r99b105nzl53";
         libName = "tokio_stream";
         authors = [
@@ -17007,6 +17584,7 @@ rec {
         crateName = "toktrie";
         version = "1.9.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "018wrfbxf2gdrnbmc0s89kkl24xkhznlpg83pyjg31lbsq20zn0v";
         dependencies = [
           {
@@ -17037,6 +17615,7 @@ rec {
         crateName = "toml";
         version = "0.5.11";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0d2266nx8b3n22c7k24x4428z6di8n83a9n466jm7a2hipfz1xzl";
         authors = [
           "Alex Crichton <alex@alexcrichton.com>"
@@ -17048,6 +17627,7 @@ rec {
           }
         ];
         features = {
+          "default" = [ ];
           "indexmap" = [ "dep:indexmap" ];
           "preserve_order" = [ "indexmap" ];
         };
@@ -17057,6 +17637,7 @@ rec {
         crateName = "toml";
         version = "0.8.23";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0qnkrq4lm2sdhp3l6cb6f26i8zbnhqb7mhbmksd550wxdfcyn6yw";
         dependencies = [
           {
@@ -17102,6 +17683,7 @@ rec {
         crateName = "toml";
         version = "0.9.12+spec-1.1.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0qwqbrymqn88mg2yqyq3rj52z6p20448z0jxdbpjsbpwg5g894ng";
         dependencies = [
           {
@@ -17166,6 +17748,7 @@ rec {
         crateName = "toml_datetime";
         version = "0.6.11";
         edition = "2021";
+        readme = "README.md";
         sha256 = "077ix2hb1dcya49hmi1avalwbixmrs75zgzb3b2i7g2gizwdmk92";
         dependencies = [
           {
@@ -17183,6 +17766,7 @@ rec {
         crateName = "toml_datetime";
         version = "0.7.5+spec-1.1.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0iqkgvgsxmszpai53dbip7sf2igic39s4dby29dbqf1h9bnwzqcj";
         dependencies = [
           {
@@ -17204,6 +17788,7 @@ rec {
         crateName = "toml_datetime";
         version = "1.1.2+spec-1.1.0";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0lrhcmqvhjr259w4f2kijya7fgi0kpmhg9fb3m144v3cj1kxg1ib";
         dependencies = [
           {
@@ -17225,6 +17810,7 @@ rec {
         crateName = "toml_edit";
         version = "0.22.27";
         edition = "2021";
+        readme = "README.md";
         sha256 = "16l15xm40404asih8vyjvnka9g0xs9i4hfb6ry3ph9g419k8rzj1";
         dependencies = [
           {
@@ -17279,6 +17865,7 @@ rec {
         crateName = "toml_edit";
         version = "0.25.17+spec-1.1.0";
         edition = "2024";
+        readme = "README.md";
         sha256 = "174w1b2fjg1jb0wi7384v1m59g7ga79458i022gafjakpddisr73";
         dependencies = [
           {
@@ -17314,6 +17901,7 @@ rec {
         crateName = "toml_parser";
         version = "1.1.5+spec-1.1.0";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0k3lljyi4zxchdklaqghkwbl7wkd2ab1w16hlyniqzid0fl979ms";
         dependencies = [
           {
@@ -17334,6 +17922,7 @@ rec {
         crateName = "toml_write";
         version = "0.1.2";
         edition = "2021";
+        readme = "README.md";
         sha256 = "008qlhqlqvljp1gpp9rn5cqs74gwvdgbvs92wnpq8y3jlz4zi6ax";
         features = {
           "default" = [ "std" ];
@@ -17345,6 +17934,7 @@ rec {
         crateName = "toml_writer";
         version = "1.1.3+spec-1.1.0";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0w17cps8mfg7wcwyp0gggi9cpgmxldb9pwl55qp8ssq5zj6bvg86";
         features = {
           "default" = [ "std" ];
@@ -17356,6 +17946,7 @@ rec {
         crateName = "topological-sort";
         version = "0.2.2";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0gcxahg24c058izagz642vs0kfb2zja48my3qrd0kkaf2d730s7a";
         libName = "topological_sort";
         authors = [
@@ -17367,6 +17958,7 @@ rec {
         crateName = "tower";
         version = "0.5.3";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1m5i3a2z1sgs8nnz1hgfq2nr4clpdmizlp1d9qsg358ma5iyzrgb";
         authors = [
           "Tower Maintainers <team@tower-rs.com>"
@@ -17469,6 +18061,7 @@ rec {
         crateName = "tower-layer";
         version = "0.3.3";
         edition = "2018";
+        readme = "README.md";
         sha256 = "03kq92fdzxin51w8iqix06dcfgydyvx7yr6izjq0p626v9n2l70j";
         libName = "tower_layer";
         authors = [
@@ -17480,6 +18073,7 @@ rec {
         crateName = "tower-service";
         version = "0.3.3";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1hzfkvkci33ra94xjx64vv3pp0sq346w06fpkcdwjcid7zhvdycd";
         libName = "tower_service";
         authors = [
@@ -17491,6 +18085,7 @@ rec {
         crateName = "tracing";
         version = "0.1.44";
         edition = "2018";
+        readme = "README.md";
         sha256 = "006ilqkg1lmfdh3xhg3z762izfwmxcvz0w7m4qx2qajbz9i1drv3";
         authors = [
           "Eliza Weisman <eliza@buoyant.io>"
@@ -17538,6 +18133,7 @@ rec {
         crateName = "tracing-attributes";
         version = "0.1.31";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1np8d77shfvz0n7camx2bsf1qw0zg331lra0hxb4cdwnxjjwz43l";
         procMacro = true;
         libName = "tracing_attributes";
@@ -17569,6 +18165,7 @@ rec {
         crateName = "tracing-core";
         version = "0.1.36";
         edition = "2018";
+        readme = "README.md";
         sha256 = "16mpbz6p8vd6j7sf925k9k8wzvm9vdfsjbynbmaxxyq6v7wwm5yv";
         libName = "tracing_core";
         authors = [
@@ -17600,6 +18197,7 @@ rec {
         crateName = "tracing-log";
         version = "0.2.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1hs77z026k730ij1a9dhahzrl0s073gfa2hm5p0fbl0b80gmz1gf";
         libName = "tracing_log";
         authors = [
@@ -17632,6 +18230,7 @@ rec {
         crateName = "tracing-subscriber";
         version = "0.3.23";
         edition = "2018";
+        readme = "README.md";
         sha256 = "06fkr0qhggvrs861d7f74pn3i3a10h5jsp4n70jj9ys5b675fzyb";
         libName = "tracing_subscriber";
         authors = [
@@ -17739,6 +18338,7 @@ rec {
         crateName = "transpose";
         version = "0.2.3";
         edition = "2015";
+        readme = "README.md";
         sha256 = "0zp74v7jrjg4jr654dncdj6hqvacicsywyhc62jawgxwhvnimmhs";
         authors = [
           "Elliott Mahler <join.together@gmail.com>"
@@ -17760,6 +18360,7 @@ rec {
         crateName = "typenum";
         version = "1.20.1";
         edition = "2018";
+        readme = "README.md";
         sha256 = "086s9ly0906kw5yw41249fba97w5zfxf03pyfwdkffvcprqfixdn";
         features = {
           "scale-info" = [ "dep:scale-info" ];
@@ -17771,6 +18372,7 @@ rec {
         crateName = "unicode-general-category";
         version = "1.1.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0zv7q4fdnlawjxd75bpxfll33sf3db09xd13sv85pblkq7fkp68b";
         libName = "unicode_general_category";
         authors = [
@@ -17782,6 +18384,7 @@ rec {
         crateName = "unicode-id";
         version = "0.3.7";
         edition = "2015";
+        readme = "README.md";
         sha256 = "14k3z5zq2ypwvcfvmsk5902yg9mmv28rw1flhsz9sdwx5nmpbpb5";
         libName = "unicode_id";
         authors = [
@@ -17791,6 +18394,7 @@ rec {
           "Manish Goregaokar <manishsmail@gmail.com>"
         ];
         features = {
+          "default" = [ ];
         };
         resolvedDefaultFeatures = [ "default" "no_std" ];
       };
@@ -17798,6 +18402,7 @@ rec {
         crateName = "unicode-ident";
         version = "1.0.27";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0qv54hz0sxmspjyr162z3435pnyylzjjhx3j4k1s359pqgb59ix2";
         libName = "unicode_ident";
         authors = [
@@ -17809,6 +18414,7 @@ rec {
         crateName = "unicode-normalization";
         version = "0.1.26";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0pd8b0kx8kf0zkfzhr1xn3q5kfwwgsn07q8ykaxb722j7nq3zkbm";
         libName = "unicode_normalization";
         authors = [
@@ -17831,6 +18437,7 @@ rec {
         crateName = "unicode-normalization-alignments";
         version = "0.1.12";
         edition = "2015";
+        readme = "README.md";
         sha256 = "1pk2f3arh3qvdsmrsiri0gr5y5vqpk2gv1yjin0njvh4zbj17xj3";
         libName = "unicode_normalization_alignments";
         authors = [
@@ -17848,6 +18455,7 @@ rec {
         crateName = "unicode-segmentation";
         version = "1.13.3";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1a47zaq83p386r3baq4m018xd5q4q0grdg56i1x042dzn71x7xf6";
         libName = "unicode_segmentation";
         authors = [
@@ -17861,6 +18469,7 @@ rec {
         crateName = "unicode-width";
         version = "0.1.14";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1bzn2zv0gp8xxbxbhifw778a7fc93pa6a1kj24jgg9msj07f7mkx";
         libName = "unicode_width";
         authors = [
@@ -17880,6 +18489,7 @@ rec {
         crateName = "unicode-width";
         version = "0.2.2";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0m7jjzlcccw716dy9423xxh0clys8pfpllc5smvfxrzdf66h9b5l";
         libName = "unicode_width";
         authors = [
@@ -17898,6 +18508,7 @@ rec {
         crateName = "unicode_categories";
         version = "0.1.1";
         edition = "2015";
+        readme = "README.md";
         sha256 = "0kp1d7fryxxm7hqywbk88yb9d1avsam9sg76xh36k5qx2arj9v1r";
         authors = [
           "Sean Gillespie <sean@swgillespie.me>"
@@ -17908,6 +18519,7 @@ rec {
         crateName = "unicode_names2";
         version = "1.3.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1pdj8zspi52axhq2kmd0icf63cygkl8f90hvz3jlvj42jz53wryi";
         authors = [
           "Huon Wilson <dbau.pp@gmail.com>"
@@ -17929,6 +18541,7 @@ rec {
           }
         ];
         features = {
+          "default" = [ ];
           "generator-timing" = [ "unicode_names2_generator/timing" ];
         };
         resolvedDefaultFeatures = [ "default" ];
@@ -17960,6 +18573,7 @@ rec {
           }
         ];
         features = {
+          "default" = [ ];
           "time" = [ "dep:time" ];
           "timing" = [ "time" ];
         };
@@ -17969,6 +18583,7 @@ rec {
         crateName = "uniffi";
         version = "0.31.2";
         edition = "2021";
+        readme = "README.md";
         crateBin = [];
         sha256 = "0zr6f3yp909zy8h33ycm2blc5py690s9vx5i8vd30ab0d1agvvj6";
         dependencies = [
@@ -18030,9 +18645,11 @@ rec {
         crateName = "uniffi-runtime-wasm";
         version = "0.31.0-6";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0472bkw411ygpgr28nm0yrdx5b1h3hpq2idrjcss090ir5m99f19";
         libName = "uniffi_runtime_wasm";type = [ "rlib" ];
         features = {
+          "default" = [ ];
         };
         resolvedDefaultFeatures = [ "default" ];
       };
@@ -18040,6 +18657,7 @@ rec {
         crateName = "uniffi_bindgen";
         version = "0.31.2";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0545i3hlwas1fz8bmpair3xgdv2y975xggdjrmji6bnkfnrwk864";
         dependencies = [
           {
@@ -18134,6 +18752,7 @@ rec {
         crateName = "uniffi_core";
         version = "0.31.2";
         edition = "2021";
+        readme = "README.md";
         sha256 = "15ahcr0frkh3vs4l7abpn6q8wijw9c0r4pdyzgv825kh2aqigh7f";
         dependencies = [
           {
@@ -18154,6 +18773,7 @@ rec {
           }
         ];
         features = {
+          "default" = [ ];
           "tokio" = [ "dep:async-compat" ];
         };
         resolvedDefaultFeatures = [ "default" "wasm-unstable-single-threaded" ];
@@ -18162,6 +18782,7 @@ rec {
         crateName = "uniffi_internal_macros";
         version = "0.31.2";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0k5hkivi4rxb6ikil4rj2awpyqf7v425137h1zlcbyzy92dncha6";
         procMacro = true;
         dependencies = [
@@ -18188,6 +18809,7 @@ rec {
           }
         ];
         features = {
+          "default" = [ ];
         };
         resolvedDefaultFeatures = [ "default" ];
       };
@@ -18195,6 +18817,7 @@ rec {
         crateName = "uniffi_macros";
         version = "0.31.2";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0dxp5hldhgs1jkbsbmfrdgsb782vf4agays1yz525phlx1z63f7f";
         procMacro = true;
         dependencies = [
@@ -18238,6 +18861,7 @@ rec {
           }
         ];
         features = {
+          "default" = [ ];
           "trybuild" = [ "dep:uniffi_build" ];
         };
         resolvedDefaultFeatures = [ "default" ];
@@ -18246,6 +18870,7 @@ rec {
         crateName = "uniffi_meta";
         version = "0.31.2";
         edition = "2021";
+        readme = "README.md";
         sha256 = "099adldxm769c6jqxyfajndn0mvfy331bg9854dx40r8r57vkmaq";
         dependencies = [
           {
@@ -18271,6 +18896,7 @@ rec {
         crateName = "uniffi_pipeline";
         version = "0.31.2";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1jlhrqh2pv10dib38sbbv3766088mznrv28m9j8pcmbjxjrkj9q3";
         dependencies = [
           {
@@ -18300,6 +18926,7 @@ rec {
         crateName = "uniffi_udl";
         version = "0.31.2";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1ikfs0a3cgflvp5i1bzd5gxkg28dmikvly6fx3wimkjj0851s2pw";
         dependencies = [
           {
@@ -18327,6 +18954,7 @@ rec {
         crateName = "unit-prefix";
         version = "0.5.2";
         edition = "2018";
+        readme = "README.md";
         sha256 = "18xr6yhdvlxrv51y6js9npa3qhkzc5b1z4skr5kfzn7kkd449rc1";
         libName = "unit_prefix";
         authors = [
@@ -18342,6 +18970,7 @@ rec {
         crateName = "unsafe-libyaml";
         version = "0.2.11";
         edition = "2021";
+        readme = "README.md";
         crateBin = [];
         sha256 = "0qdq69ffl3v5pzx9kzxbghzn0fzn266i1xn70y88maybz9csqfk7";
         libName = "unsafe_libyaml";
@@ -18354,6 +18983,7 @@ rec {
         crateName = "untrusted";
         version = "0.9.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1ha7ib98vkc538x0z60gfn0fc5whqdd85mb87dvisdcaifi6vjwf";
         authors = [
           "Brian Smith <brian@briansmith.org>"
@@ -18364,6 +18994,7 @@ rec {
         crateName = "ureq";
         version = "3.5.0";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0swn9kwfmakbd7r4cshq7jz2za3r1cmpg2ir3a2nm8sqazq3zsfd";
         authors = [
           "Martin Algesten <martin@algesten.se>"
@@ -18455,6 +19086,7 @@ rec {
         crateName = "ureq-proto";
         version = "0.6.5";
         edition = "2024";
+        readme = "README.md";
         sha256 = "08p98vprc5bxqy3vm0as5qxa19a3gwasws4m85cpv7886vy865c4";
         libName = "ureq_proto";
         authors = [
@@ -18492,6 +19124,7 @@ rec {
         crateName = "url";
         version = "2.5.8";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1v8f7nx3hpr1qh76if0a04sj08k86amsq4h8cvpw6wvk76jahrzz";
         authors = [
           "The rust-url developers"
@@ -18539,6 +19172,7 @@ rec {
         crateName = "utf8-zero";
         version = "0.8.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0vjsmwd1k2wwlsn1phi7mrcjxn4bv8fzk24caxyaw2slr51s1h5q";
         libName = "utf8_zero";
         authors = [
@@ -18554,6 +19188,7 @@ rec {
         crateName = "utf8_iter";
         version = "1.0.4";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1gmna9flnj8dbyd8ba17zigrp9c4c3zclngf5lnb5yvz1ri41hdn";
         authors = [
           "Henri Sivonen <hsivonen@hsivonen.fi>"
@@ -18570,6 +19205,7 @@ rec {
           "Christian Duerr <contact@christianduerr.com>"
         ];
         features = {
+          "default" = [ ];
         };
         resolvedDefaultFeatures = [ "default" ];
       };
@@ -18577,6 +19213,7 @@ rec {
         crateName = "uuid-simd";
         version = "0.8.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1n0b40m988h52xj03dkcp4plrzvz56r7xha1d681jrjg5ci85c13";
         libName = "uuid_simd";
         dependencies = [
@@ -18603,6 +19240,7 @@ rec {
         crateName = "valuable";
         version = "0.1.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0r9srp55v7g27s5bg7a2m095fzckrcdca5maih6dy9bay6fflwxs";
         features = {
           "default" = [ "std" ];
@@ -18616,6 +19254,7 @@ rec {
         crateName = "venial";
         version = "0.6.1";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0a8jdcd3ydaly4accggpkg1phl0qyh82mps68iwcgdpamj5m4hls";
         authors = [
           "Olivier Faure <olivier.cj.faure@gmail.com>"
@@ -18636,6 +19275,7 @@ rec {
         crateName = "version_check";
         version = "0.9.5";
         edition = "2015";
+        readme = "README.md";
         sha256 = "0nhhi4i5x89gm911azqbn7avs9mdacw2i3vcz3cnmz3mv4rqz4hb";
         authors = [
           "Sergio Benitez <sb@sergio.bz>"
@@ -18646,6 +19286,7 @@ rec {
         crateName = "vsimd";
         version = "0.8.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0r4wn54jxb12r0x023r5yxcrqk785akmbddqkcafz9fm03584c2w";
         features = {
           "detect" = [ "std" ];
@@ -18657,6 +19298,7 @@ rec {
         crateName = "waken_snowball";
         version = "0.1.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1h486xfhqmb6w6yj4nmwkn7wn79vkymw1pyjnp23cmwdr5lf18qn";
         authors = [
           "Snowball Contributors"
@@ -18667,6 +19309,7 @@ rec {
         crateName = "walkdir";
         version = "2.5.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0jsy7a710qv8gld5957ybrnc07gavppp963gs32xk4ag8130jy99";
         authors = [
           "Andrew Gallant <jamslam@gmail.com>"
@@ -18688,6 +19331,7 @@ rec {
         crateName = "wasi";
         version = "0.11.1+wasi-snapshot-preview1";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0jx49r7nbkbhyfrfyhz0bm4817yrnxgd3jiwwwfv0zl439jyrwyc";
         authors = [
           "The Cranelift Project Developers"
@@ -18704,6 +19348,7 @@ rec {
         crateName = "wasip2";
         version = "1.0.4+wasi-0.2.12";
         edition = "2021";
+        readme = "README.md";
         sha256 = "11wl7lqwq4pbmlmzr6n7bwz0hzy1z6sxc4554bkmrr86w4vznzmn";
         dependencies = [
           {
@@ -18724,6 +19369,7 @@ rec {
         crateName = "wasm-bindgen";
         version = "0.2.129";
         edition = "2021";
+        readme = "README.md";
         sha256 = "02flhqld01jqb6vbfyx1gb8s78g1pnq2164daxad93y6mhrlzdcv";
         libName = "wasm_bindgen";
         authors = [
@@ -18769,6 +19415,7 @@ rec {
         crateName = "wasm-bindgen-futures";
         version = "0.4.79";
         edition = "2021";
+        readme = "README.md";
         sha256 = "03k1wcg5j3wqk6vgy6gzcq868vsa9k81dlhqissfk0nrw96v7fiw";
         libName = "wasm_bindgen_futures";
         authors = [
@@ -18804,6 +19451,7 @@ rec {
         crateName = "wasm-bindgen-macro";
         version = "0.2.129";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0dc5xq09sy1v9ns1fhb0cnyqz5p1wcjjvkdmxskj9qhnbg1x0a9f";
         procMacro = true;
         libName = "wasm_bindgen_macro";
@@ -18882,6 +19530,7 @@ rec {
         crateName = "web-sys";
         version = "0.3.106";
         edition = "2021";
+        readme = "README.md";
         sha256 = "195bd1m14w3hsw5fg3sr938mh7y4cb260d0sq6a6brffxjfin9l8";
         libName = "web_sys";
         authors = [
@@ -19383,6 +20032,7 @@ rec {
         crateName = "web-time";
         version = "1.1.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1fx05yqx83dhx628wb70fyy10yjfq1jpl20qfqhdkymi13rq0ras";
         libName = "web_time";
         dependencies = [
@@ -19406,6 +20056,7 @@ rec {
         crateName = "webpki-roots";
         version = "1.0.10";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1na80y0p8a3dk62brj7fx1kscjhf52vlxrxzbbbcg3x3r0h8w70w";
         libName = "webpki_roots";
         dependencies = [
@@ -19422,6 +20073,7 @@ rec {
         crateName = "weedle2";
         version = "5.0.0";
         edition = "2021";
+        readme = "README.md";
         sha256 = "03mf9r8py0za38jh35ww3lgvd0lxky2hhy26z7d8g6h9xhj2r3cr";
         libName = "weedle";
         authors = [
@@ -19440,6 +20092,7 @@ rec {
         crateName = "weezl";
         version = "0.1.12";
         edition = "2018";
+        readme = "README.md";
         crateBin = [];
         sha256 = "122a1dhha6cib5az4ihcqlh60ns2bi6rskdv875p94lbvj6wk2m2";
         authors = [
@@ -19457,6 +20110,7 @@ rec {
         crateName = "winapi";
         version = "0.3.9";
         edition = "2015";
+        readme = "README.md";
         sha256 = "06gl025x418lchw1wxj64ycr7gha83m44cjr5sarhynd9xkrm0sw";
         authors = [
           "Peter Atashian <retep998@gmail.com>"
@@ -19493,6 +20147,7 @@ rec {
         crateName = "winapi-util";
         version = "0.1.11";
         edition = "2021";
+        readme = "README.md";
         sha256 = "08hdl7mkll7pz8whg869h58c1r9y7in0w0pk8fm24qc77k0b39y2";
         libName = "winapi_util";
         authors = [
@@ -19501,7 +20156,7 @@ rec {
         dependencies = [
           {
             name = "windows-sys";
-            packageId = "windows-sys 0.52.0";
+            packageId = "windows-sys 0.48.0";
             target = { target, features }: (target."windows" or false);
             features = [ "Win32_Foundation" "Win32_Storage_FileSystem" "Win32_System_Console" "Win32_System_SystemInformation" ];
           }
@@ -19523,6 +20178,7 @@ rec {
         crateName = "windows-core";
         version = "0.62.2";
         edition = "2021";
+        readme = "readme.md";
         sha256 = "1swxpv1a8qvn3bkxv8cn663238h2jccq35ff3nsj61jdsca3ms5q";
         libName = "windows_core";
         dependencies = [
@@ -19562,6 +20218,7 @@ rec {
         crateName = "windows-implement";
         version = "0.60.2";
         edition = "2021";
+        readme = "readme.md";
         sha256 = "1psxhmklzcf3wjs4b8qb42qb6znvc142cb5pa74rsyxm1822wgh5";
         procMacro = true;
         libName = "windows_implement";
@@ -19589,6 +20246,7 @@ rec {
         crateName = "windows-interface";
         version = "0.59.3";
         edition = "2021";
+        readme = "readme.md";
         sha256 = "0n73cwrn4247d0axrk7gjp08p34x1723483jxjxjdfkh4m56qc9z";
         procMacro = true;
         libName = "windows_interface";
@@ -19616,6 +20274,7 @@ rec {
         crateName = "windows-link";
         version = "0.2.1";
         edition = "2021";
+        readme = "readme.md";
         sha256 = "1rag186yfr3xx7piv5rg8b6im2dwcf8zldiflvb22xbzwli5507h";
         libName = "windows_link";
 
@@ -19624,6 +20283,7 @@ rec {
         crateName = "windows-result";
         version = "0.4.1";
         edition = "2021";
+        readme = "readme.md";
         sha256 = "1d9yhmrmmfqh56zlj751s5wfm9a2aa7az9rd7nn5027nxa4zm0bp";
         libName = "windows_result";
         dependencies = [
@@ -19642,6 +20302,7 @@ rec {
         crateName = "windows-strings";
         version = "0.5.1";
         edition = "2021";
+        readme = "readme.md";
         sha256 = "14bhng9jqv4fyl7lqjz3az7vzh8pw0w4am49fsqgcz67d67x0dvq";
         libName = "windows_strings";
         dependencies = [
@@ -19660,6 +20321,7 @@ rec {
         crateName = "windows-sys";
         version = "0.48.0";
         edition = "2018";
+        readme = "readme.md";
         sha256 = "1aan23v5gs7gya1lc46hqn9mdh8yph3fhxmhxlw36pn6pqc28zb7";
         libName = "windows_sys";
         authors = [
@@ -19947,13 +20609,15 @@ rec {
           "Win32_UI_Wpf" = [ "Win32_UI" ];
           "Win32_Web" = [ "Win32" ];
           "Win32_Web_InternetExplorer" = [ "Win32_Web" ];
+          "default" = [ ];
         };
-        resolvedDefaultFeatures = [ "Win32" "Win32_Foundation" "Win32_Networking" "Win32_Networking_WinSock" "Win32_Security" "Win32_Storage" "Win32_Storage_FileSystem" "Win32_System" "Win32_System_IO" "Win32_System_Pipes" "Win32_System_Threading" "Win32_System_WindowsProgramming" "default" ];
+        resolvedDefaultFeatures = [ "Win32" "Win32_Foundation" "Win32_Networking" "Win32_Networking_WinSock" "Win32_Security" "Win32_Storage" "Win32_Storage_FileSystem" "Win32_System" "Win32_System_Console" "Win32_System_IO" "Win32_System_Pipes" "Win32_System_SystemInformation" "Win32_System_Threading" "Win32_System_WindowsProgramming" "default" ];
       };
       "windows-sys 0.52.0" = rec {
         crateName = "windows-sys";
         version = "0.52.0";
         edition = "2021";
+        readme = "readme.md";
         sha256 = "0gd3v4ji88490zgb6b5mq5zgbvwv7zx1ibn8v3x83rwcdbryaar8";
         libName = "windows_sys";
         authors = [
@@ -20195,13 +20859,15 @@ rec {
           "Win32_UI_WindowsAndMessaging" = [ "Win32_UI" ];
           "Win32_Web" = [ "Win32" ];
           "Win32_Web_InternetExplorer" = [ "Win32_Web" ];
+          "default" = [ ];
         };
-        resolvedDefaultFeatures = [ "Win32" "Win32_Foundation" "Win32_Storage" "Win32_Storage_FileSystem" "Win32_System" "Win32_System_Console" "Win32_System_SystemInformation" "Win32_System_Threading" "default" ];
+        resolvedDefaultFeatures = [ "Win32" "Win32_Foundation" "Win32_System" "Win32_System_Threading" "default" ];
       };
       "windows-sys 0.61.2" = rec {
         crateName = "windows-sys";
         version = "0.61.2";
         edition = "2021";
+        readme = "readme.md";
         sha256 = "1z7k3y9b6b5h52kid57lvmvm05362zv1v8w0gc7xyv5xphlp44xf";
         libName = "windows_sys";
         dependencies = [
@@ -20457,6 +21123,7 @@ rec {
           "Win32_UI_WindowsAndMessaging" = [ "Win32_UI" ];
           "Win32_Web" = [ "Win32" ];
           "Win32_Web_InternetExplorer" = [ "Win32_Web" ];
+          "default" = [ ];
         };
         resolvedDefaultFeatures = [ "Wdk" "Wdk_Foundation" "Wdk_Storage" "Wdk_Storage_FileSystem" "Wdk_System" "Wdk_System_IO" "Win32" "Win32_Foundation" "Win32_Globalization" "Win32_Networking" "Win32_Networking_WinSock" "Win32_Security" "Win32_Storage" "Win32_Storage_FileSystem" "Win32_System" "Win32_System_Com" "Win32_System_Console" "Win32_System_Diagnostics" "Win32_System_Diagnostics_Debug" "Win32_System_IO" "Win32_System_Pipes" "Win32_System_SystemInformation" "Win32_System_SystemServices" "Win32_System_Threading" "Win32_System_WindowsProgramming" "Win32_UI" "Win32_UI_Input" "Win32_UI_Input_KeyboardAndMouse" "Win32_UI_Shell" "default" ];
       };
@@ -20464,6 +21131,7 @@ rec {
         crateName = "windows-targets";
         version = "0.48.5";
         edition = "2018";
+        readme = "readme.md";
         sha256 = "034ljxqshifs1lan89xwpcy1hp0lhdh4b5n0d2z4fwjx2piacbws";
         libName = "windows_targets";
         authors = [
@@ -20512,6 +21180,7 @@ rec {
         crateName = "windows-targets";
         version = "0.52.6";
         edition = "2021";
+        readme = "readme.md";
         sha256 = "0wwrx625nwlfp7k93r2rra568gad1mwd888h1jwnl0vfg5r4ywlv";
         libName = "windows_targets";
         authors = [
@@ -20715,6 +21384,7 @@ rec {
         crateName = "winnow";
         version = "0.7.15";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0i9rkl2rqpbnnxlgs20gmkj3nd0b2k8q55mjmpc2ybb84xwxjyfz";
         dependencies = [
           {
@@ -20737,6 +21407,7 @@ rec {
         crateName = "winnow";
         version = "1.0.4";
         edition = "2021";
+        readme = "README.md";
         sha256 = "10fzxipa7lx16172p3aca9j60hzbqgjki2f95kqksd5qywcp7f93";
         dependencies = [
           {
@@ -20762,6 +21433,7 @@ rec {
         crateName = "wit-bindgen";
         version = "0.57.1";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0vjk2jb593ri9k1aq4iqs2si9mrw5q46wxnn78im7hm7hx799gqy";
         libName = "wit_bindgen";
         authors = [
@@ -20782,6 +21454,7 @@ rec {
         crateName = "writeable";
         version = "0.6.4";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1p3r4s4wbf3dksfpj3xyrn7id5p0f7r74mj6qx6ngjfd6cm2vn1s";
         authors = [
           "The ICU4X Project Developers"
@@ -20796,6 +21469,7 @@ rec {
         crateName = "wyz";
         version = "0.5.1";
         edition = "2018";
+        readme = "README.md";
         sha256 = "1vdrfy7i2bznnzjdl9vvrzljvs4s3qm8bnlgqwln6a941gy61wq5";
         authors = [
           "myrrlyn <self@myrrlyn.dev>"
@@ -20818,6 +21492,7 @@ rec {
         crateName = "yoke";
         version = "0.8.4";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1cs06ci8h7pdhr3wzwrnslmc0cb9fhd571awsbdvf063yvyg6zj1";
         authors = [
           "Manish Goregaokar <manishsmail@gmail.com>"
@@ -20853,6 +21528,7 @@ rec {
         crateName = "yoke-derive";
         version = "0.8.4";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0wbdvvdv9birwxrr9ynxj0k7as0f0ci7ihhck34yi09nvgibv3pc";
         procMacro = true;
         libName = "yoke_derive";
@@ -20884,6 +21560,7 @@ rec {
         crateName = "zerocopy";
         version = "0.8.63";
         edition = "2021";
+        readme = "README.md";
         sha256 = "1n1fm40mq4adw83hvn56j6rhnph0lldccx11jq01l6863f7izzp5";
         dependencies = [
           {
@@ -20947,6 +21624,7 @@ rec {
         crateName = "zerofrom";
         version = "0.1.8";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0wjjdj7gdmd0iq91gzkxl7dlv0nhkk80l4bmdpzh3a1yh48mmh0f";
         authors = [
           "The ICU4X Project Developers"
@@ -20969,6 +21647,7 @@ rec {
         crateName = "zerofrom-derive";
         version = "0.1.8";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0jhdy4p9c6ja3dynsdck14g2iilq8ai5ch6nsi455x67ys1lcnzp";
         procMacro = true;
         libName = "zerofrom_derive";
@@ -21000,6 +21679,7 @@ rec {
         crateName = "zeroize";
         version = "1.9.1";
         edition = "2024";
+        readme = "README.md";
         sha256 = "0yb8iykihpl3hfw5c4silw2lklpfxajkaa9yj1qw6jsy5hwq8c71";
         authors = [
           "The RustCrypto Project Developers"
@@ -21017,6 +21697,7 @@ rec {
         crateName = "zerotrie";
         version = "0.2.5";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0gss16krjzk22m57dz5hkdjg99ibj6pa41qr68na7w1jpp1nk8jf";
         authors = [
           "The ICU4X Project Developers"
@@ -21050,6 +21731,7 @@ rec {
         features = {
           "alloc" = [ "zerovec?/alloc" ];
           "databake" = [ "dep:databake" "zerovec?/databake" ];
+          "default" = [ ];
           "dense" = [ "dep:zerovec" ];
           "litemap" = [ "dep:litemap" "alloc" ];
           "serde" = [ "dep:serde_core" "dep:litemap" "alloc" "litemap/serde" "zerovec?/serde" ];
@@ -21063,6 +21745,7 @@ rec {
         crateName = "zerovec";
         version = "0.11.9";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0h3amsfmvqx93grkpy576z5r7nwfxx9bvvd8gq66g8g9rycjg2pm";
         authors = [
           "The ICU4X Project Developers"
@@ -21122,6 +21805,7 @@ rec {
         crateName = "zerovec-derive";
         version = "0.11.7";
         edition = "2021";
+        readme = "README.md";
         sha256 = "0ypr1gq2nvb4mvwawcgyknbn408dsjcy3qhsrllxjf3pykdksx63";
         procMacro = true;
         libName = "zerovec_derive";
@@ -21149,6 +21833,7 @@ rec {
         crateName = "zlib-rs";
         version = "0.6.8";
         edition = "2021";
+        readme = "README.md";
         sha256 = "04j158293bx73kv5pj1i89ai411q7fxc9zwk3wkpqgb9gj7fas5j";
         libName = "zlib_rs";
         features = {
@@ -21166,6 +21851,7 @@ rec {
         crateName = "zmij";
         version = "1.0.23";
         edition = "2021";
+        readme = "README.md";
         sha256 = "06zwri21nnrl34rwinmvbciap8yk1mrl8qfg9pff7lgspc56sri9";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
@@ -21178,6 +21864,7 @@ rec {
         crateName = "zune-inflate";
         version = "0.2.54";
         edition = "2021";
+        readme = "README.md";
         sha256 = "00kg24jh3zqa3i6rg6yksnb71bch9yi1casqydl00s7nw8pk7avk";
         libName = "zune_inflate";
         dependencies = [
@@ -21198,9 +21885,61 @@ rec {
       };
     };
 
+    # The package ids of the workspace members, whose features are unified
+    # with featureUnification = "workspace".
+    workspaceMemberIds = [
+      "gbnf"
+      "gbnf-macro"
+      "make_stubs"
+      "nobodywho"
+      "nobodywho-flutter"
+      "nobodywho-godot"
+      "nobodywho-js"
+      "nobodywho-python"
+      "nobodywho-server"
+      "nobodywho-uniffi"
+    ];
+
     #
 # crate2nix/default.nix (excerpt start)
 #
+
+  /*
+    Whether features are resolved separately for crates built for the build
+    platform (build dependencies, proc-macros and everything they depend on),
+    as cargo's feature resolver "2" and later do. With resolver "1", every
+    crate has one feature set for all its uses.
+  */
+  splitHostFeatures =
+    assert (builtins.isString resolverVersion);
+    resolverVersion != "1";
+
+  /*
+    rustc's `target_env` for a nixpkgs platform, e.g. "gnu" for
+    x86_64-unknown-linux-gnu, "musl" for x86_64-unknown-linux-musl, "p1" for
+    wasm32-wasip1 and "" for aarch64-apple-darwin.
+
+    nixpkgs provides it as `rust.platform.env` since
+    https://github.com/NixOS/nixpkgs/pull/531986. For older nixpkgs, derive it
+    from the parsed ABI. That covers the common targets but not every entry of
+    rustc's table (e.g. Apple "sim"/"macabi" targets give ""), and for triples
+    that are not rustc targets it may differ from newer nixpkgs, which gives
+    "" for anything not in rustc's table.
+
+    Keep in sync with `rustTargetEnv` in lib/build-from-json.nix.
+  */
+  rustTargetEnv = platform:
+    platform.rust.platform.env or (
+      let
+        wasiVersion = builtins.match ".*-wasi(p[0-9]+)(-.*)?" (platform.rust.rustcTarget or "");
+      in
+      if platform.isGnu then "gnu"
+      else if platform.isMusl then "musl"
+      else if platform.isUClibc then "uclibc"
+      else if platform.parsed.abi.name == "msvc" then "msvc"
+      else if wasiVersion != null then builtins.head wasiVersion
+      else ""
+    );
 
   /*
     Target (platform) data for conditional dependencies.
@@ -21214,17 +21953,91 @@ rec {
     fuchsia = true;
     test = false;
 
+    arch = rustTargetArch platform.rust.platform.arch;
     inherit (platform.rust.platform)
-      arch
       os
       vendor
       ;
     family = platform.rust.platform.target-family;
-    env = "gnu";
+    env = rustTargetEnv platform;
     endian = if platform.parsed.cpu.significantByte.name == "littleEndian" then "little" else "big";
     pointer_width = toString platform.parsed.cpu.bits;
+    has_atomic = targetHasAtomic platform;
     debug_assertions = false;
   } // extraTargetFlags;
+
+  /*
+    The values of `target_has_atomic` that rustc sets for the platform, e.g.
+    [ "8" "16" "32" "64" "ptr" ] for x86_64-linux.
+
+    nixpkgs does not know rustc's atomic widths, so unless the platform uses
+    a custom target spec (`max-atomic-width`, `target-pointer-width`,
+    `atomic-cas`), they are approximated from the
+    CPU. Pass `extraTargetFlags.has_atomic` to correct them for an unusual
+    target (compare with `rustc --print cfg --target <target>`).
+  */
+  targetHasAtomic = platform:
+    let
+      cpu = platform.parsed.cpu;
+      spec = platform.rust.platform or { };
+      # Only a custom target spec has these; nixpkgs' default
+      # `rust.platform` has just arch, env, os, target-family and vendor.
+      customSpec = spec ? "max-atomic-width" || spec ? "target-pointer-width";
+      bits =
+        if spec ? "target-pointer-width"
+        then lib.toInt (toString spec."target-pointer-width")
+        else cpu.bits;
+      rustcTarget = platform.rust.rustcTarget or "";
+      # The CPU part of the rust target, e.g. "thumbv7m" or "riscv32imc".
+      targetCpu = builtins.head (lib.splitString "-" rustcTarget);
+      armVersion =
+        let
+          m = builtins.match "(arm|thumb)v([0-9]+).*" targetCpu;
+        in
+        if m != null then lib.toInt (builtins.elemAt m 1)
+        else if cpu ? version then lib.toInt cpu.version
+        else 6;
+      bareMetal = platform.parsed.kernel.name == "none";
+      riscvExtensions = lib.removePrefix "riscv${toString bits}" targetCpu;
+      maxWidth =
+        if !(spec."atomic-cas" or true) then 0
+        # Like rustc, default to the pointer width.
+        else if customSpec then spec."max-atomic-width" or bits
+        else if cpu.family == "x86" then
+          (if bits == 64 && (platform.isDarwin || platform.isWindows) then 128 else 64)
+        else if cpu.family == "arm" then
+          (if bits == 64 then 128
+          else if lib.hasPrefix "thumbv6m" targetCpu then 0
+          else if lib.any (p: lib.hasPrefix p targetCpu) [ "thumbv7m" "thumbv7em" "thumbv8m" ] then 32
+          else if armVersion < 6 then (if bareMetal then 0 else 32)
+          else 64)
+        else if cpu.family == "riscv" then
+          (if riscvExtensions == "" || lib.hasPrefix "g" riscvExtensions || lib.hasInfix "a" riscvExtensions
+          then bits else 0)
+        else if cpu.family == "wasm" then 64
+        else if cpu.family == "s390" then (if bits == 64 then 128 else 32)
+        else if builtins.elem cpu.family [ "avr" "msp430" ] then 0
+        else bits;
+      minWidth = spec."min-atomic-width" or 8;
+      widths = builtins.filter (w: w >= minWidth && w <= maxWidth) [ 8 16 32 64 128 ];
+    in
+    map toString widths ++ lib.optional (builtins.elem bits widths) "ptr";
+
+  /*
+    Maps nixpkgs' `rust.platform.arch` to rustc's `target_arch`.
+
+    nixpkgs uses the CPU name for some CPUs where rustc uses the
+    architecture family, e.g. "i686" where rustc says "x86".
+
+    Keep in sync with `rustTargetArch` in `lib/build-from-json.nix`.
+  */
+  rustTargetArch = arch:
+    if builtins.elem arch [ "i386" "i486" "i586" "i686" ] then "x86"
+    else {
+      aarch64_be = "aarch64";
+      mipsel = "mips";
+      powerpcle = "powerpc";
+    }.${arch} or arch;
 
   registryUrl =
     { registries
@@ -21356,6 +22169,8 @@ rec {
 
             inherit testCrateFlags;
 
+            dontInstall = true;
+
             buildInputs = testInputs;
 
             buildPhase = ''
@@ -21366,10 +22181,28 @@ rec {
               testRoot=target/debug
               mkdir -p $testRoot
 
+              # buildRustCrate writes the test executable of a binary target and
+              # that of an integration test with the same name to the same file,
+              # so one of them would silently not run. Fail with an explanation.
+              for i in ${crate}/bin/*; do
+                [ -e "$i" ] || continue
+                bin=$(basename "$i")
+                for t in "tests/$bin.rs" "tests/$bin/main.rs"; do
+                  if [ -e "$t" ]; then
+                    echo "crate2nix: cannot run the tests of ${crate.crateName}:" >&2
+                    echo "  the binary '$bin' and the integration test '$t' have the same name." >&2
+                    echo "  buildRustCrate writes the test executables of both to the same file," >&2
+                    echo "  so one of them would silently not run." >&2
+                    echo "  Rename the integration test, e.g. to 'tests/''${bin}_test.rs'." >&2
+                    exit 1
+                  fi
+                done
+              done
+
               # executables of the crate
               # we copy to prevent std::env::current_exe() to resolve to a store location
               for i in ${crate}/bin/*; do
-                cp "$i" "$testRoot"
+                cp -r "$i" "$testRoot"
               done
               chmod +w -R .
 
@@ -21401,6 +22234,18 @@ rec {
           ''
         );
 
+  # `buildRustCrateForPkgs`, with `crateOverrides` in place of the default
+  # crate overrides when they differ from nixpkgs' `defaultCrateOverrides`.
+  buildRustCrateForPkgsWithOverrides =
+    crateOverrides:
+    if { o = crateOverrides; } == { o = pkgs.defaultCrateOverrides; } then
+      buildRustCrateForPkgs
+    else
+      pkgs:
+      (buildRustCrateForPkgs pkgs).override {
+        defaultCrateOverrides = crateOverrides;
+      };
+
   # A restricted overridable version of builtRustCratesWithFeatures.
   buildRustCrateWithFeatures =
     { packageId
@@ -21410,9 +22255,9 @@ rec {
     , runTests ? false
     , testCrateFlags ? [ ]
     , testInputs ? [ ]
-    , # Any command to run immediatelly before a test is executed.
+    , # Any command to run immediately before a test is executed.
       testPreRun ? ""
-    , # Any command run immediatelly after a test is executed.
+    , # Any command run immediately after a test is executed.
       testPostRun ? ""
     ,
     }:
@@ -21428,29 +22273,26 @@ rec {
         ,
         }:
         let
-          buildRustCrateForPkgsFuncOverriden =
+          # Leave out buildRustCrateForPkgsFunc when it is the default, so
+          # that builtRustCratesWithFeatures can share the crates of
+          # workspace members.
+          buildRustCrateForPkgsFuncArgs =
             if buildRustCrateForPkgsFunc != null then
-              buildRustCrateForPkgsFunc
+              { inherit buildRustCrateForPkgsFunc; }
+            # Wrapped, so that `==` compares the sets by identity first
+            # instead of forcing every override.
+            else if { o = crateOverrides; } == { o = defaultCrateOverrides; } then
+              { }
             else
-              (
-                if crateOverrides == pkgs.defaultCrateOverrides then
-                  buildRustCrateForPkgs
-                else
-                  pkgs:
-                  (buildRustCrateForPkgs pkgs).override {
-                    defaultCrateOverrides = crateOverrides;
-                  }
-              );
-          builtRustCrates = builtRustCratesWithFeatures {
+              { buildRustCrateForPkgsFunc = buildRustCrateForPkgsWithOverrides crateOverrides; };
+          builtRustCrates = builtRustCratesWithFeatures (buildRustCrateForPkgsFuncArgs // {
             inherit packageId features;
-            buildRustCrateForPkgsFunc = buildRustCrateForPkgsFuncOverriden;
             runTests = false;
-          };
-          builtTestRustCrates = builtRustCratesWithFeatures {
+          });
+          builtTestRustCrates = builtRustCratesWithFeatures (buildRustCrateForPkgsFuncArgs // {
             inherit packageId features;
-            buildRustCrateForPkgsFunc = buildRustCrateForPkgsFuncOverriden;
             runTests = true;
-          };
+          });
           drv = builtRustCrates.crates.${packageId};
           testDrv = builtTestRustCrates.crates.${packageId};
           derivation =
@@ -21484,14 +22326,71 @@ rec {
       };
 
   /*
+    The resolved features of the crates in the closure of the root crate
+    `packageId`, as `builtRustCratesWithFeatures` builds them: resolved for
+    this root alone with featureUnification = "package", together with all
+    workspace members with "workspace".
+
+    `args` are the arguments of `builtRustCratesWithFeatures`; whether
+    `crateConfigs` and `makeTarget` are given matters, as only the defaults
+    can use the shared `workspaceMergedFeatures`.
+  */
+  rootMergedFeatures =
+    { packageId
+    , features
+    , crateConfigs ? crates
+    , runTests
+    , makeTarget ? makeDefaultTarget
+    , ...
+    }@args:
+      assert (lib.assertOneOf "featureUnification" featureUnification [ "package" "workspace" ]);
+      let
+        target = makeTarget stdenv.hostPlatform // {
+          test = runTests;
+        };
+        hostTarget = makeTarget stdenv.buildPlatform;
+      in
+      if featureUnification == "package" then
+        mergePackageFeaturesByKind (args // { rootPackageId = packageId; inherit target hostTarget; })
+      else if usesWorkspaceMergedFeatures args then
+        if runTests then workspaceMergedFeatures.test else workspaceMergedFeatures.build
+      else
+        mergeWorkspaceFeaturesByKind {
+          inherit
+            crateConfigs
+            packageId
+            features
+            target
+            hostTarget
+            runTests
+            ;
+        };
+
+  /*
+    Whether a build with the arguments `args` of `builtRustCratesWithFeatures`
+    uses `workspaceMergedFeatures` with featureUnification = "workspace": every
+    workspace member built with rootFeatures and the default `crateConfigs`
+    and `makeTarget` does.
+  */
+  usesWorkspaceMergedFeatures =
+    { packageId, features, ... }@args:
+    features == rootFeatures
+    && builtins.elem packageId workspaceMemberIds
+    && !(args ? crateConfigs)
+    && !(args ? makeTarget);
+
+  /*
     Returns an attr set with packageId mapped to the result of buildRustCrateForPkgsFunc
     for the corresponding crate.
+
+    `buildRustCrateForPkgsFunc` defaults to `buildRustCrateForPkgs` with the
+    `defaultCrateOverrides` of this file.
   */
   builtRustCratesWithFeatures =
     { packageId
     , features
     , crateConfigs ? crates
-    , buildRustCrateForPkgsFunc
+    , buildRustCrateForPkgsFunc ? buildRustCrateForPkgsWithOverrides defaultCrateOverrides
     , runTests
     , makeTarget ? makeDefaultTarget
     ,
@@ -21501,132 +22400,613 @@ rec {
       assert (builtins.isList features);
       assert (builtins.isAttrs (makeTarget stdenv.hostPlatform));
       assert (builtins.isBool runTests);
+      assert (lib.assertOneOf "featureUnification" featureUnification [ "package" "workspace" ]);
       let
-        rootPackageId = packageId;
-        mergedFeatures = mergePackageFeatures (
-          args
-          // {
-            inherit rootPackageId;
-            target = makeTarget stdenv.hostPlatform // {
-              test = runTests;
-            };
-          }
-        );
-        # Memoize built packages so that reappearing packages are only built once.
-        builtByPackageIdByPkgs = mkBuiltByPackageIdByPkgs pkgs;
-        mkBuiltByPackageIdByPkgs =
-          pkgs:
-          let
-            self = {
-              crates = lib.mapAttrs
-                (
-                  packageId: value: buildByPackageIdForPkgsImpl self pkgs packageId
-                )
-                crateConfigs;
-              target = makeTarget pkgs.stdenv.hostPlatform;
-              # Build-time dependency graph (for proc-macros and build
-              # dependencies). When not cross-compiling it equals the host
-              # graph, so reuse `self`; otherwise build it for
-              # `pkgs.buildPackages`.
-              build =
-                if pkgs.stdenv.buildPlatform.config == pkgs.stdenv.hostPlatform.config then
-                  self
-                else
-                  mkBuiltByPackageIdByPkgs pkgs.buildPackages;
-            };
-          in
-          self;
-        buildByPackageIdForPkgsImpl =
-          self: pkgs: packageId:
-          let
-            features = mergedFeatures."${packageId}" or [ ];
-            crateConfig' = crateConfigs."${packageId}";
-            crateConfig = builtins.removeAttrs crateConfig' [
-              "resolvedDefaultFeatures"
-              "devDependencies"
-            ];
-            devDependencies = lib.optionals (runTests && packageId == rootPackageId) (
-              crateConfig'.devDependencies or [ ]
-            );
-            # Enabled (platform- and feature-filtered) dependency lists, reused
-            # for both derivation wiring and the crate renames below.
-            enabledDependencies = filterEnabledDependencies {
-              inherit features;
-              inherit (self) target;
-              dependencies = (crateConfig.dependencies or [ ]) ++ devDependencies;
-            };
-            enabledBuildDependencies = filterEnabledDependencies {
-              inherit features;
-              inherit (self.build) target;
-              dependencies = crateConfig.buildDependencies or [ ];
-            };
-            dependencies = map
-              (
-                dependency:
-                # proc_macro crates must be compiled for the build architecture
-                if crateConfigs.${dependency.packageId}.procMacro or false then
-                  self.build.crates.${dependency.packageId}
-                else
-                  self.crates.${dependency.packageId}
-              )
-              enabledDependencies;
-            buildDependencies = map
-              (dependency: self.build.crates.${dependency.packageId})
-              enabledBuildDependencies;
-            # Order (build dependencies, then normal dependencies) feeds the
-            # crateRenames grouping below.
-            dependenciesWithRenames =
-              lib.filter (d: d ? "rename") (enabledBuildDependencies ++ enabledDependencies);
-            # Crate renames have the form:
-            #
-            # {
-            #    crate_name = [
-            #       { version = "1.2.3"; rename = "crate_name01"; }
-            #    ];
-            #    # ...
-            # }
-            crateRenames =
-              let
-                grouped = lib.groupBy (dependency: dependency.name) dependenciesWithRenames;
-                versionAndRename =
-                  dep:
-                  let
-                    package = crateConfigs."${dep.packageId}";
-                  in
-                  {
-                    inherit (dep) rename;
-                    inherit (package) version;
-                  };
-              in
-              lib.mapAttrs (name: builtins.map versionAndRename) grouped;
-          in
-          buildRustCrateForPkgsFunc pkgs (
-            crateConfig
-            // {
-              src =
-                crateConfig.src or (fetchurl rec {
-                  name = "${crateConfig.crateName}-${crateConfig.version}.tar.gz";
-                  # https://www.pietroalbini.org/blog/downloading-crates-io/
-                  # Not rate-limited, CDN URL.
-                  url = "https://static.crates.io/crates/${crateConfig.crateName}/${crateConfig.crateName}-${crateConfig.version}.crate";
-                  sha256 =
-                    assert (lib.assertMsg (crateConfig ? sha256) "Missing sha256 for ${name}");
-                    crateConfig.sha256;
-                });
-              extraRustcOpts =
-                lib.lists.optional (targetFeatures != [ ])
-                  "-C target-feature=${lib.concatMapStringsSep "," (x: "+${x}") targetFeatures}";
-              inherit
-                features
-                dependencies
-                buildDependencies
-                crateRenames
-                release
-                ;
-            }
-          );
+        # With featureUnification = "workspace", all workspace members built
+        # with the defaults resolve the same features, so their crates have
+        # the same derivations: share them (see `workspaceBuiltRustCrates`).
+        usesWorkspaceBuiltRustCrates =
+          featureUnification == "workspace"
+          && usesWorkspaceMergedFeatures args
+          && !(args ? buildRustCrateForPkgsFunc);
+        shared = if runTests then workspaceBuiltRustCrates.test else workspaceBuiltRustCrates.build;
       in
-      builtByPackageIdByPkgs;
+      if usesWorkspaceBuiltRustCrates && !runTests then
+        shared
+      else if usesWorkspaceBuiltRustCrates then
+      # Only the tested member gets its dev-dependencies.
+        shared // {
+          crates = shared.crates // {
+            ${packageId} = buildCrateInGraph {
+              graph = shared;
+              inherit packageId buildRustCrateForPkgsFunc pkgs;
+              withDevDependencies = true;
+            };
+          };
+        }
+      else
+        builtRustCratesGraph {
+          inherit crateConfigs buildRustCrateForPkgsFunc makeTarget;
+          mergedFeatures = rootMergedFeatures args;
+          withDevDependencies = crateId: runTests && crateId == packageId;
+        };
+
+  /*
+    The crate derivations of the workspace members built with
+    featureUnification = "workspace" and the defaults, for normal and for test
+    builds, memoized together for all members: evaluating several members
+    instantiates the crates they share only once. Evaluating one member
+    instantiates only the crates it depends on.
+
+    In the `test` graph no crate has its dev-dependencies;
+    `builtRustCratesWithFeatures` adds the tested member with them. A crate
+    that depends back on the tested member, such as a dev-dependency, gets the
+    member without its dev-dependencies, as with cargo. Without sharing
+    ("package", or other features or overrides), such a cycle still recurses
+    infinitely.
+  */
+  workspaceBuiltRustCrates =
+    let
+      graphFor =
+        mergedFeatures:
+        builtRustCratesGraph {
+          inherit mergedFeatures;
+          crateConfigs = crates;
+          buildRustCrateForPkgsFunc = buildRustCrateForPkgsWithOverrides defaultCrateOverrides;
+          makeTarget = makeDefaultTarget;
+          withDevDependencies = _: false;
+        };
+    in
+    {
+      build = graphFor workspaceMergedFeatures.build;
+      test = graphFor workspaceMergedFeatures.test;
+    };
+
+  /*
+    The memoized derivations of all `crateConfigs` with the resolved features
+    `mergedFeatures` (`{ target; host; }`, see `mergePackageFeaturesByKind`),
+    built for `pkgs`: `{ crates; target; features; build; }`, where `build` is
+    the same for the crates built for the build platform (proc-macros, build
+    dependencies and their dependencies), with the `host` features.
+    `withDevDependencies packageId` tells whether that crate gets its
+    dev-dependencies (only in the graph for the target).
+  */
+  builtRustCratesGraph =
+    { crateConfigs
+    , buildRustCrateForPkgsFunc
+    , makeTarget
+    , mergedFeatures
+    , withDevDependencies
+    }:
+    let
+      mkBuiltByPackageIdByPkgs =
+        pkgs: forHost:
+        let
+          self = {
+            crates = lib.mapAttrs
+              (
+                packageId: _value:
+                  buildCrateInGraph {
+                    graph = self;
+                    inherit crateConfigs buildRustCrateForPkgsFunc pkgs packageId;
+                    withDevDependencies = !forHost && withDevDependencies packageId;
+                  }
+              )
+              crateConfigs;
+            target = makeTarget pkgs.stdenv.hostPlatform;
+            features = if forHost then mergedFeatures.host else mergedFeatures.target;
+            build = buildTimeGraph {
+              inherit pkgs forHost self;
+              mkGraph = _toBuildPackages: mkBuiltByPackageIdByPkgs;
+            };
+          };
+        in
+        self;
+    in
+    mkBuiltByPackageIdByPkgs pkgs false;
+
+  /*
+    The build-time crate graph (for proc-macros and build dependencies) of
+    the crate graph `self` for `pkgs`; `forHost` tells whether `self` is
+    already such a graph. When not cross-compiling, it builds for the same
+    `pkgs`: it is `self` unless the build-time crates get features of their
+    own (`splitHostFeatures`) and `self` is the graph for the target.
+    Otherwise it is built for `pkgs.buildPackages`.
+    `mkGraph toBuildPackages pkgs forHost` builds a graph, where
+    `toBuildPackages` tells whether `pkgs` is the `buildPackages` of the
+    `pkgs` of `self`.
+  */
+  buildTimeGraph =
+    { pkgs, forHost, self, mkGraph }:
+    let
+      isNative = pkgs.stdenv.buildPlatform.config == pkgs.stdenv.hostPlatform.config;
+    in
+    if isNative && (forHost || !splitHostFeatures) then
+      self
+    else if isNative then
+      mkGraph false pkgs true
+    else
+      mkGraph true pkgs.buildPackages true;
+
+  # The derivation of `packageId` in `graph` (see `builtRustCratesGraph`).
+  buildCrateInGraph =
+    { graph
+    , crateConfigs ? crates
+    , buildRustCrateForPkgsFunc
+    , pkgs
+    , packageId
+    , withDevDependencies
+    }:
+    let
+      features = graph.features."${packageId}" or [ ];
+    in
+    buildCrateDerivation {
+      inherit
+        crateConfigs
+        buildRustCrateForPkgsFunc
+        pkgs
+        packageId
+        features
+        ;
+      enabled = enabledCrateDependencies {
+        inherit crateConfigs packageId features graph withDevDependencies;
+      };
+      dependencyDerivation =
+        forBuild: dependency:
+        (if forBuild then graph.build else graph).crates.${dependency.packageId};
+    };
+
+  /*
+    Like `builtRustCratesWithFeatures`, but for several root crates at once:
+    returns an attr set mapping each of `packageIds` to the derivation of that
+    root crate.
+
+    `builtRustCratesWithFeatures` memoizes per root, so building N roots that
+    share most of their dependency graph instantiates each shared crate N
+    times. Here every root still gets its features resolved exactly as
+    `builtRustCratesWithFeatures` resolves them (see `rootMergedFeatures`);
+    what is shared between the roots is the instantiation of the crate
+    derivations.
+
+    Within one call, a crate's derivation is determined by
+      * its packageId (crate config and source),
+      * the package set it is built for (host graph, or the build graph of
+        proc-macros and build dependencies when cross-compiling),
+      * its resolved features and whether dev-dependencies are wired in,
+      * the derivations of its enabled dependencies.
+    (`buildRustCrateForPkgsFunc`, `crateConfigs`, `release` and
+    `targetFeatures` are the same for every root.) Each crate of each root is
+    keyed by a hash of exactly these inputs, using the keys of its
+    dependencies for the last one. `builtins.genericClosure` collects the
+    union of all roots' closures, deduplicating on the key, and each distinct
+    key is instantiated once. A crate whose features differ between two roots
+    gets two keys and two derivations, as it does with per-root memoization,
+    so every root derivation is identical to the one
+    `builtRustCratesWithFeatures` returns for that root.
+
+    Trade-off: forcing any one root evaluates the closures of all roots. Use
+    this when all of them are needed anyway. The generated Cargo.nix uses it
+    for `allWorkspaceMembers` and `allWorkspaceMembers.members`.
+  */
+  builtRustCratesForRoots =
+    { packageIds
+    , features
+    , crateConfigs ? crates
+    , buildRustCrateForPkgsFunc
+    , runTests
+    , makeTarget ? makeDefaultTarget
+    ,
+    }@args:
+      assert (builtins.isAttrs crateConfigs);
+      assert (builtins.isList packageIds);
+      assert (builtins.isList features);
+      assert (builtins.isAttrs (makeTarget stdenv.hostPlatform));
+      assert (builtins.isBool runTests);
+      assert (lib.assertOneOf "featureUnification" featureUnification [ "package" "workspace" ]);
+      let
+        # The per-root counterpart of `builtByPackageIdByPkgs` in
+        # `builtRustCratesWithFeatures`, with crate keys in place of crate
+        # derivations. `depth` counts `buildPackages` steps from `pkgs`; as
+        # every root starts from the same `pkgs`, it identifies the package
+        # set across roots.
+        keyedGraphForRoot =
+          rootPackageId:
+          let
+            # Resolved exactly as `builtRustCratesWithFeatures` resolves
+            # them for this root, honouring `featureUnification`.
+            mergedFeatures = rootMergedFeatures (
+              builtins.removeAttrs args [ "packageIds" ] // { packageId = rootPackageId; }
+            );
+            mkKeyedGraph =
+              depth: pkgs: forHost:
+              let
+                self = {
+                  inherit pkgs rootPackageId;
+                  target = makeTarget pkgs.stdenv.hostPlatform;
+                  build = buildTimeGraph {
+                    inherit pkgs forHost self;
+                    mkGraph = toBuildPackages: mkKeyedGraph (if toBuildPackages then depth + 1 else depth);
+                  };
+                  features =
+                    packageId: (if forHost then mergedFeatures.host else mergedFeatures.target).${packageId} or [ ];
+                  withDevDependencies = packageId: !forHost && runTests && packageId == rootPackageId;
+                  enabled = lib.mapAttrs
+                    (
+                      packageId: _:
+                        enabledCrateDependencies {
+                          inherit crateConfigs packageId;
+                          graph = self;
+                          features = self.features packageId;
+                          withDevDependencies = self.withDevDependencies packageId;
+                        }
+                    )
+                    crateConfigs;
+                  # The enabled dependencies of a crate as `{ graph; packageId; }`,
+                  # routed to graphs as in `buildCrateDerivation`.
+                  edges =
+                    packageId:
+                    let
+                      enabled = self.enabled.${packageId};
+                    in
+                    {
+                      dependencies = map
+                        (dependency: {
+                          graph = if isProcMacroDependency crateConfigs dependency then self.build else self;
+                          inherit (dependency) packageId;
+                        })
+                        enabled.dependencies;
+                      buildDependencies = map
+                        (dependency: {
+                          graph = self.build;
+                          inherit (dependency) packageId;
+                        })
+                        enabled.buildDependencies;
+                    };
+                  keys = lib.mapAttrs
+                    (
+                      packageId: _:
+                        let
+                          edges = self.edges packageId;
+                          keysOf = map ({ graph, packageId }: graph.keys.${packageId});
+                        in
+                        builtins.hashString "sha256" (
+                          builtins.toJSON [
+                            depth
+                            packageId
+                            (self.features packageId)
+                            (self.withDevDependencies packageId)
+                            (keysOf edges.dependencies)
+                            (keysOf edges.buildDependencies)
+                          ]
+                        )
+                    )
+                    crateConfigs;
+                };
+              in
+              self;
+          in
+          mkKeyedGraph 0 pkgs false;
+
+        graphs = map keyedGraphForRoot packageIds;
+
+        closureItem =
+          graph: packageId: {
+            key = graph.keys.${packageId};
+            inherit graph packageId;
+          };
+        # One item per distinct key, reached from any root. `graph` is the
+        # graph of the first root that reached it; every root reaching the key
+        # instantiates the same derivation.
+        closure = builtins.genericClosure {
+          startSet = map (graph: closureItem graph graph.rootPackageId) graphs;
+          operator =
+            { graph, packageId, ... }:
+            let
+              edges = graph.edges packageId;
+            in
+            map ({ graph, packageId }: closureItem graph packageId) (
+              edges.dependencies ++ edges.buildDependencies
+            );
+        };
+
+        derivationsByKey = builtins.listToAttrs (
+          map
+            (
+              { key, graph, packageId }:
+              {
+                name = key;
+                value = buildCrateDerivation {
+                  inherit crateConfigs buildRustCrateForPkgsFunc packageId;
+                  inherit (graph) pkgs;
+                  features = graph.features packageId;
+                  enabled = graph.enabled.${packageId};
+                  dependencyDerivation =
+                    forBuild: dependency:
+                    derivationsByKey.${(if forBuild then graph.build else graph).keys.${dependency.packageId}};
+                };
+              }
+            )
+            closure
+        );
+      in
+      builtins.listToAttrs (
+        map
+          (graph: {
+            name = graph.rootPackageId;
+            value = derivationsByKey.${graph.keys.${graph.rootPackageId}};
+          })
+          graphs
+      );
+
+  /*
+    The dependencies of the crate `packageId` that are enabled for `features`,
+    as `{ dependencies; buildDependencies; }` lists of dependency configs.
+
+    Normal dependencies are filtered for `graph.target` and build
+    dependencies for `graph.build.target`, where `graph` is the crate graph
+    the crate is built in. With `withDevDependencies`, the crate's
+    dev-dependencies are appended to its normal dependencies (crate2nix does
+    this for the root crate when building tests).
+  */
+  enabledCrateDependencies =
+    { crateConfigs
+    , packageId
+    , features
+    , graph
+    , withDevDependencies
+    ,
+    }:
+    let
+      crateConfig = crateConfigs.${packageId};
+    in
+    {
+      dependencies = filterEnabledDependencies {
+        inherit features;
+        inherit (graph) target;
+        featureMap = crateConfig.features or { };
+        dependencies =
+          (crateConfig.dependencies or [ ])
+          ++ lib.optionals withDevDependencies (crateConfig.devDependencies or [ ]);
+      };
+      buildDependencies = filterEnabledDependencies {
+        inherit features;
+        inherit (graph.build) target;
+        featureMap = crateConfig.features or { };
+        dependencies = crateConfig.buildDependencies or [ ];
+      };
+    };
+
+  # Whether `dependency` is a proc_macro crate, which must be compiled for the
+  # build architecture, i.e. taken from the build-time crate graph.
+  isProcMacroDependency =
+    crateConfigs: dependency: crateConfigs.${dependency.packageId}.procMacro or false;
+
+  # The `buildRustCrate` arguments whose lists `crateConfig` appends to
+  # instead of replacing them: additional flags and inputs.
+  crateConfigAppendedAttrs = [
+    "extraRustcOpts"
+    "extraRustcOptsForBuildRs"
+    "extraLinkFlags"
+    "buildInputs"
+    "nativeBuildInputs"
+    "propagatedBuildInputs"
+  ];
+
+  /*
+    Merges the `crateConfig` argument of `Cargo.nix` into `attrs`, the
+    `buildRustCrate` arguments of one crate.
+
+    `crateConfig` is an attribute set of `buildRustCrate` arguments for every
+    crate, or a function from `attrs` to such a set. The flag and input lists
+    named in `crateConfigAppendedAttrs` are appended to the ones in `attrs`;
+    all other values replace the ones in `attrs`, like with `//`.
+
+    `override` and `overrideDerivation` are dropped: `pkgs.callPackage`, which
+    loads `crate-config.nix`, adds them to the attribute set it returns.
+  */
+  applyCrateConfig =
+    attrs:
+    let
+      config = if lib.isFunction crateConfig then crateConfig attrs else crateConfig;
+      extra = builtins.removeAttrs config [
+        "override"
+        "overrideDerivation"
+      ];
+    in
+    assert lib.assertMsg (builtins.isAttrs config)
+      "crateConfig must be an attribute set or a function returning one, got: ${builtins.typeOf config}";
+    attrs
+    // lib.mapAttrs
+      (
+        name: value:
+        if builtins.elem name crateConfigAppendedAttrs && builtins.isList (attrs.${name} or null) then
+          attrs.${name} ++ value
+        else
+          value
+      )
+      extra;
+
+  /*
+    Environment variables that cargo sets when compiling a crate but
+    `buildRustCrate` does not, as crate attributes. `buildRustCrate` hands
+    them on to the derivation as environment variables, and the crate config
+    (and crate overrides) can override them.
+
+    - `CARGO_CRATE_NAME`: the name of the crate being compiled, with `-`
+      replaced by `_`. cargo sets it per target (the library, each binary,
+      each test, `build_script_build` for the build script), but
+      `buildRustCrate` compiles all targets of a package in one derivation
+      and gives us no way to set it per `rustc` call. So it is the library's
+      name for all targets: right for the library, its tests and binaries
+      named like the library (the default binary of a package), wrong for
+      other binaries, integration tests and the build script.
+
+    `CARGO` is set by `cargoEnvHook` instead.
+  */
+  cargoEnvVars =
+    crateConfig: {
+      CARGO_CRATE_NAME = lib.replaceStrings [ "-" ] [ "_" ] (crateConfig.libName or crateConfig.crateName);
+    };
+
+  /*
+    A setup hook that sets `CARGO`, the path of the cargo binary, which build
+    scripts and proc-macros such as sqlx's and proc-macro-crate's run, before
+    the crate is configured.
+
+    It takes the `cargo` that `buildRustCrate` puts on the `PATH`: its `cargo`
+    argument (e.g. from a Rust toolchain overlay), or the crate's `cargo`
+    attribute. A `CARGO` that is already set, e.g. by a crate override, wins.
+  */
+  cargoEnvHook =
+    pkgs:
+    pkgs.buildPackages.makeSetupHook { name = "crate2nix-cargo-env-hook"; }
+      (pkgs.buildPackages.writeText "crate2nix-cargo-env-hook.sh" ''
+        crate2nixSetCargo() {
+          if [ -z "''${CARGO:-}" ]; then
+            CARGO="$(command -v cargo || true)"
+            export CARGO
+          fi
+        }
+        preConfigureHooks+=(crate2nixSetCargo)
+      '');
+
+  /*
+    The package metadata of `crateConfig` (only there with
+    `crate2nix generate --crate-metadata`), escaped for `buildRustCrate`.
+
+    `buildRustCrate` pastes these values into its configure script as
+    `export CARGO_PKG_DESCRIPTION="<value>"` etc. without escaping them, so
+    e.g. backticks in a description would run a command. Escaping the
+    characters that are special in double quotes makes the variables hold the
+    values from `Cargo.toml`. The crate configs keep the unescaped values,
+    but crate overrides get (and must set) escaped ones.
+  */
+  escapedPackageMetadata =
+    crateConfig:
+    lib.mapAttrs
+      (_name: lib.escape [ "\\" "\"" "$" "`" ])
+      (lib.filterAttrs
+        (name: _value: builtins.elem name [ "description" "license" "repository" "homepage" ])
+        crateConfig);
+
+  /*
+    Calls `buildRustCrateForPkgsFunc pkgs` for the crate `packageId`.
+
+    This is the one place that turns a crate config into a `buildRustCrate`
+    call. `builtRustCratesWithFeatures` and `builtRustCratesForRoots` both
+    use it and differ only in how they look up the derivations of
+    dependencies: `dependencyDerivation forBuild dependency` returns the
+    derivation of the dependency config `dependency` in the build-time crate
+    graph (`forBuild = true`, for build dependencies and proc-macros) or in
+    the host graph.
+
+    `enabled` is `enabledCrateDependencies` for this crate and `features`.
+  */
+  buildCrateDerivation =
+    { crateConfigs
+    , buildRustCrateForPkgsFunc
+    , pkgs
+    , packageId
+    , features
+    , enabled
+    , dependencyDerivation
+    ,
+    }:
+    let
+      crateConfig' = crateConfigs."${packageId}";
+      crateConfig = builtins.removeAttrs crateConfig' [
+        "resolvedDefaultFeatures"
+        "devDependencies"
+      ];
+      dependencies = map
+        (
+          dependency:
+          if isProcMacroDependency crateConfigs dependency then
+            dependencyDerivation true dependency
+          else
+            dependencyDerivation false dependency
+        )
+        enabled.dependencies;
+      buildDependencies = map (dependency: dependencyDerivation true dependency) enabled.buildDependencies;
+      # Order (build dependencies, then normal dependencies) feeds the
+      # crateRenames grouping below.
+      dependenciesWithRenames =
+        lib.filter (d: d ? "rename") (enabled.buildDependencies ++ enabled.dependencies);
+      # Crate renames have the form:
+      #
+      # {
+      #    crate_name = [
+      #       { version = "1.2.3"; rename = "crate_name01"; }
+      #    ];
+      #    # ...
+      # }
+      crateRenames =
+        let
+          grouped = lib.groupBy (dependency: dependency.name) dependenciesWithRenames;
+          versionAndRename =
+            dep:
+            let
+              package = crateConfigs."${dep.packageId}";
+            in
+            {
+              inherit (dep) rename;
+              inherit (package) version;
+            };
+        in
+        lib.mapAttrs (name: builtins.map versionAndRename) grouped;
+      # On Darwin, rustc gives dynamic libraries a relative install
+      # name (target/lib/lib<name>-<hash>.dylib) and buildRustCrate does
+      # not fix it, so binaries linked against them fail to load them.
+      # fixDarwinDylibNames rewrites the install name to the store path.
+      # It is passed as buildRustCrate's nativeBuildInputs argument, not
+      # as a crate attribute, so that crate overrides which set
+      # nativeBuildInputs cannot drop it.
+      # https://github.com/nix-community/crate2nix/issues/116
+      # cargoEnvHook is passed the same way.
+      buildsDynamicLibrary = lib.any
+        (crateType: crateType == "cdylib" || crateType == "dylib")
+        (crateConfig.type or [ ]);
+      extraNativeBuildInputs =
+        [ (cargoEnvHook pkgs) ]
+        ++ lib.optional (pkgs.stdenv.hostPlatform.isDarwin && buildsDynamicLibrary)
+          pkgs.buildPackages.fixDarwinDylibNames;
+      addNativeBuildInputs =
+        drv:
+        if drv ? override then
+          drv.override
+            (args: {
+              nativeBuildInputs = (args.nativeBuildInputs or [ ]) ++ extraNativeBuildInputs;
+            })
+        else
+          drv;
+    in
+    addNativeBuildInputs (buildRustCrateForPkgsFunc pkgs (applyCrateConfig (
+      cargoEnvVars crateConfig
+      // crateConfig
+      // escapedPackageMetadata crateConfig
+      // {
+        src =
+          crateConfig.src or (fetchurl rec {
+            name = "${crateConfig.crateName}-${crateConfig.version}.tar.gz";
+            # https://www.pietroalbini.org/blog/downloading-crates-io/
+            # Not rate-limited, CDN URL.
+            url = "https://static.crates.io/crates/${crateConfig.crateName}/${crateConfig.crateName}-${crateConfig.version}.crate";
+            sha256 =
+              assert (lib.assertMsg (crateConfig ? sha256) "Missing sha256 for ${name}");
+              crateConfig.sha256;
+          });
+        extraRustcOpts =
+          lib.lists.optional (targetFeatures != [ ])
+            "-C target-feature=${lib.concatMapStringsSep "," (x: "+${x}") targetFeatures}";
+        inherit
+          features
+          dependencies
+          buildDependencies
+          crateRenames
+          release
+          ;
+      }
+    )));
 
   # Returns the actual derivations for the given dependencies.
   dependencyDerivations =
@@ -21666,6 +23046,7 @@ rec {
   debugCrate =
     { packageId
     , target ? makeDefaultTarget stdenv.hostPlatform
+    , hostTarget ? makeDefaultTarget stdenv.buildPlatform
     ,
     }:
       assert (builtins.isString packageId);
@@ -21685,10 +23066,20 @@ rec {
             };
             inherit packageId;
           });
-          mergedPackageFeatures = mergePackageFeatures {
-            features = rootFeatures;
-            inherit packageId target;
-          };
+          # `{ target; host; }` with resolver "2" or later, otherwise the
+          # features of each crate as before.
+          mergedPackageFeatures =
+            let
+              byKind =
+                if featureUnification == "workspace" then
+                  mergeWorkspaceFeaturesByKind { inherit packageId target hostTarget; }
+                else
+                  mergePackageFeaturesByKind {
+                    features = rootFeatures;
+                    inherit packageId target hostTarget;
+                  };
+            in
+            if splitHostFeatures then byKind else byKind.target;
           diffedDefaultPackageFeatures = diffDefaultPackageFeatures {
             inherit packageId target;
           };
@@ -21699,43 +23090,64 @@ rec {
       };
 
   /*
-    Returns differences between cargo default features and crate2nix default
-    features.
+    Returns differences between the features that cargo resolved when
+    `Cargo.nix` was generated (`resolvedDefaultFeatures`) and the features
+    that crate2nix resolves for `packageId` with `features`, as JSON:
 
-    This is useful for verifying the feature resolution in crate2nix.
+    * `onlyInCargo`: crates in `crateConfigs` (that cargo resolved) that
+      crate2nix does not build for `packageId`, e.g. those of other workspace
+      members, of other platforms or dev-dependencies.
+    * `onlyInCrate2Nix`: crates that crate2nix builds but cargo did not
+      resolve. Always empty, as feature resolution fails for crates missing
+      from `crateConfigs`; kept for the shape of the output.
+    * `differentFeatures`: `{ <packageId> = { cargo; crate2nix; }; }` for the
+      crates whose features differ. Only feature names are compared:
+      crate2nix's `dep:<name>` and `<dep>/<feature>` entries are left out, as
+      cargo does not list them.
+
+    This is useful for verifying the feature resolution in crate2nix. Some
+    differences are expected:
+
+    * Cargo resolves the features of the whole workspace together (like
+      `featureUnification = "workspace"`), while this resolves the features
+      for `packageId` alone, whatever `featureUnification` is.
+    * Cargo resolves for all platforms, including dev-dependencies.
+    * Cargo resolves with the features `crate2nix generate` was called with:
+      by default all features (`--all-features`), so a root crate with
+      non-default features differs unless `features` names them.
   */
   diffDefaultPackageFeatures =
     { crateConfigs ? crates
     , packageId
     , target
+    , features ? rootFeatures
     ,
     }:
       assert (builtins.isAttrs crateConfigs);
       let
-        prefixValues = prefix: lib.mapAttrs (n: v: { "${prefix}" = v; });
-        mergedFeatures = prefixValues "crate2nix" (mergePackageFeatures {
-          inherit crateConfigs packageId target;
-          features = [ "default" ];
-        });
-        configs = prefixValues "cargo" crateConfigs;
-        combined = lib.foldAttrs (a: b: a // b) { } [
-          mergedFeatures
-          configs
-        ];
+        isFeatureName =
+          feature: !(lib.hasPrefix "dep:" feature) && !(lib.hasInfix "/" feature);
+        crate2nixFeatures = builtins.mapAttrs
+          (_: builtins.filter isFeatureName)
+          (mergePackageFeatures {
+            inherit crateConfigs packageId target features;
+          });
+        # Every crate in `crateConfigs` was resolved by cargo; those without
+        # features have no `resolvedDefaultFeatures`.
+        cargoFeaturesOf = packageId: crateConfigs.${packageId}.resolvedDefaultFeatures or [ ];
+        sort = lib.sort (a: b: a < b);
         onlyInCargo = builtins.attrNames (
-          lib.filterAttrs (n: v: !(v ? "crate2nix") && (v ? "cargo")) combined
+          builtins.removeAttrs crateConfigs (builtins.attrNames crate2nixFeatures)
         );
-        onlyInCrate2Nix = builtins.attrNames (
-          lib.filterAttrs (n: v: (v ? "crate2nix") && !(v ? "cargo")) combined
-        );
+        onlyInCrate2Nix = [ ];
         differentFeatures = lib.filterAttrs
-          (
-            n: v:
-              (v ? "crate2nix")
-              && (v ? "cargo")
-              && (v.crate2nix.features or [ ]) != (v."cargo".resolved_default_features or [ ])
-          )
-          combined;
+          (_: { cargo, crate2nix }: cargo != crate2nix)
+          (builtins.mapAttrs
+            (packageId: crateFeatures: {
+              cargo = sort (cargoFeaturesOf packageId);
+              crate2nix = sort crateFeatures;
+            })
+            crate2nixFeatures);
       in
       builtins.toJSON {
         inherit onlyInCargo onlyInCrate2Nix differentFeatures;
@@ -21748,15 +23160,138 @@ rec {
     corresponding feature sets are merged. Features in rust are additive.
   */
   mergePackageFeatures =
-    args: builtins.mapAttrs (_packageId: builtins.attrNames) (mergePackageFeaturesImpl args);
+    args: (mergePackageFeaturesByKind (args // { splitHost = false; })).target;
+
+  /*
+    Like `mergePackageFeatures`, but returns `{ target; host; }`: with
+    `splitHost` (`splitHostFeatures` by default), the crates built for the
+    build platform (build dependencies, proc-macros and everything they
+    depend on) get their features resolved into `host`, separately from
+    `target`, as cargo's feature resolver "2" does. Without, `host` is
+    `target`.
+
+    `hostTarget` is the platform the `host` crates are built for (by default
+    `target`).
+  */
+  mergePackageFeaturesByKind =
+    { splitHost ? splitHostFeatures, ... }@args:
+    featuresByKind splitHost (mergePackageFeaturesImpl (args // { inherit splitHost; }));
+
+  # The `{ target; host; }` feature lists of the feature sets that
+  # `mergePackageFeaturesImpl` resolved.
+  featuresByKind =
+    splitHost: featureSets:
+    let
+      toLists = builtins.mapAttrs (_packageId: builtins.attrNames);
+      target = toLists featureSets.target;
+    in
+    {
+      inherit target;
+      host = if splitHost then toLists featureSets.host else target;
+    };
+
+  /*
+    Returns an attrset mapping packageId to the list of enabled features, like
+    mergePackageFeatures, but resolved for all workspace members together, as
+    cargo does with `resolver.feature-unification = "workspace"`.
+
+    `packageId` (if it is not a member, it is added) is resolved with `features`,
+    every other workspace member with `rootFeatures`. With `runTests`, the
+    devDependencies of all of them are included, as `cargo test` at the
+    workspace root does.
+  */
+  mergeWorkspaceFeatures =
+    args: (mergeWorkspaceFeaturesByKind (args // { splitHost = false; })).target;
+
+  # Like `mergeWorkspaceFeatures`, but returns `{ target; host; }`, see
+  # `mergePackageFeaturesByKind`.
+  mergeWorkspaceFeaturesByKind =
+    { crateConfigs ? crates
+    , packageId ? null
+    , features ? rootFeatures
+    , target
+    , hostTarget ? target
+    , splitHost ? splitHostFeatures
+    , runTests ? false
+    , memberIds ? workspaceMemberIds
+    ,
+    }:
+      assert (builtins.isList memberIds);
+      let
+        rootPackageIds = lib.unique (memberIds ++ lib.optional (packageId != null) packageId);
+        mergeRoot =
+          featuresByPackageId: rootPackageId:
+          mergePackageFeaturesImpl {
+            inherit
+              crateConfigs
+              featuresByPackageId
+              rootPackageId
+              target
+              hostTarget
+              splitHost
+              runTests
+              ;
+            packageId = rootPackageId;
+            features = if rootPackageId == packageId then features else rootFeatures;
+          };
+      in
+      featuresByKind splitHost (
+        lib.foldl' mergeRoot { target = { }; host = { }; } rootPackageIds
+      );
+
+  # mergeWorkspaceFeaturesByKind for the workspace members with rootFeatures
+  # on the host platform, for normal builds and for test builds. Shared by the
+  # builds of all workspace members with featureUnification = "workspace".
+  workspaceMergedFeatures =
+    let
+      mergeFor =
+        runTests:
+        mergeWorkspaceFeaturesByKind {
+          inherit runTests;
+          target = makeDefaultTarget stdenv.hostPlatform // {
+            test = runTests;
+          };
+          hostTarget = makeDefaultTarget stdenv.buildPlatform;
+        };
+    in
+    {
+      build = mergeFor false;
+      test = mergeFor true;
+    };
+
+  /*
+    Drops a requested "default" feature if the crate does not declare one.
+
+    Edges with default features on (`dependencyFeatures`) and the default
+    `rootFeatures` request "default" whether or not the crate declares that
+    feature. Cargo ignores such a request: it never sets
+    `cfg(feature = "default")` for a crate without a `default` feature. If
+    crate2nix kept it, the crate would be built with and without it,
+    depending on how it is reached, as two derivations (with different
+    `-C metadata`), and so would everything that depends on it.
+
+    A declared but empty `default = []` is kept in the crate's `features`
+    (see `Cargo.nix.tera`), so "default" stays as requested for it, as cargo
+    does: crates like document-features check `cfg(feature = "default")`.
+  */
+  normalizeDefaultFeature =
+    crateConfig: features:
+    if (crateConfig.features or { }) ? default then
+      features
+    else
+      builtins.filter (feature: feature != "default") features;
 
   /*
     Core of the feature-resolution fixpoint. The cache (`featuresByPackageId`)
-    maps each packageId to a feature *set* (an attrset `feature -> 1`) rather
-    than a sorted list, so the fold merges with `//` and detects convergence
-    with attrset equality instead of re-concatenating and re-sorting the
-    accumulated feature list on every step. `mergePackageFeatures` projects the
-    result back to canonical sorted lists.
+    maps each kind (`target`, `host`) and packageId to a feature *set* (an
+    attrset `feature -> 1`) rather than a sorted list, so the fold merges with
+    `//` and detects convergence with attrset equality instead of
+    re-concatenating and re-sorting the accumulated feature list on every step.
+    `featuresByKind` projects the result back to canonical sorted lists.
+
+    With `splitHost`, build dependencies, proc-macros and everything they
+    depend on are resolved into `host` (with `forHost`), for the platform
+    `hostTarget`; otherwise everything goes into `target`.
   */
   mergePackageFeaturesImpl =
     { crateConfigs ? crates
@@ -21764,8 +23299,12 @@ rec {
     , rootPackageId ? packageId
     , features ? rootFeatures
     , dependencyPath ? [ crates.${packageId}.crateName ]
-    , featuresByPackageId ? { }
+    , featuresByPackageId ? { target = { }; host = { }; }
     , target
+    , hostTarget ? target
+    , splitHost ? false
+    , # Whether this crate is resolved into `host`.
+      forHost ? false
     , # Adds devDependencies to the crate with rootPackageId.
       runTests ? false
     , ...
@@ -21777,110 +23316,216 @@ rec {
       assert (builtins.isList dependencyPath);
       assert (builtins.isAttrs featuresByPackageId);
       assert (builtins.isAttrs target);
+      assert (builtins.isAttrs hostTarget);
+      assert (builtins.isBool splitHost);
+      assert (builtins.isBool forHost);
       assert (builtins.isBool runTests);
       let
+        kind = if forHost then "host" else "target";
         crateConfig = crateConfigs."${packageId}" or (builtins.throw "Package not found: ${packageId}");
-        expandedFeatures = expandFeatures (crateConfig.features or { }) features;
-        enabledFeatures = enableFeatures (crateConfig.dependencies or [ ]) expandedFeatures;
-        depWithResolvedFeatures =
-          dependency:
-          let
-            inherit (dependency) packageId;
-            features = dependencyFeatures enabledFeatures dependency;
-          in
-          {
-            inherit packageId features;
-          };
+        enabledFeatures = expandAndEnableFeatures
+          (crateConfig.features or { })
+          ((crateConfig.dependencies or [ ]) ++ (crateConfig.buildDependencies or [ ]))
+          (normalizeDefaultFeature crateConfig features);
+        # Whether `dependency` of this crate is resolved into `host`.
+        isHostDependency =
+          dependency: forHost || (splitHost && isProcMacroDependency crateConfigs dependency);
+        # Resolver "1" filters build dependencies for `target`, as it always
+        # did.
+        buildDependencyTarget = if splitHost then hostTarget else target;
         resolveDependencies =
-          cache: path: dependencies:
+          cache: dependencyTarget: isHost: dependencies:
             assert (builtins.isAttrs cache);
             assert (builtins.isList dependencies);
             let
               enabledDependencies = filterEnabledDependencies {
-                inherit dependencies target;
+                inherit dependencies;
+                target = dependencyTarget;
+                featureMap = crateConfig.features or { };
                 features = enabledFeatures;
               };
-              directDependencies = map depWithResolvedFeatures enabledDependencies;
-              foldOverCache = op: lib.foldl op cache directDependencies;
             in
-            foldOverCache (
-              cache:
-              { packageId, features }:
-              let
-                cacheFeatures = cache.${packageId} or { };
-                # `features` is the (small) incoming list; merge it into the set.
-                combinedFeatures = cacheFeatures // listToSet features;
-              in
-              if cache ? ${packageId} && cacheFeatures == combinedFeatures then
-                cache
-              else
-                mergePackageFeaturesImpl {
-                  features = builtins.attrNames combinedFeatures;
-                  featuresByPackageId = cache;
-                  inherit
-                    crateConfigs
-                    packageId
-                    target
-                    runTests
-                    rootPackageId
-                    ;
-                }
-            );
+            lib.foldl
+              (
+                cache: dependency:
+                let
+                  inherit (dependency) packageId;
+                  forHost = isHost dependency;
+                  dependencyKind = if forHost then "host" else "target";
+                  cacheFeatures = cache.${dependencyKind}.${packageId} or { };
+                  # Normalized as the dependency itself will: the cache holds
+                  # normalized features, so with a raw "default" the check
+                  # below would fail on every edge to a crate without a
+                  # `default` feature, and resolve its dependencies again for
+                  # every path to it.
+                  requestedFeatures = normalizeDefaultFeature
+                    (crateConfigs.${packageId} or { })
+                    (dependencyFeatures enabledFeatures dependency);
+                  # The incoming feature list is small; merge it into the set.
+                  combinedFeatures = cacheFeatures // listToSet requestedFeatures;
+                in
+                if cache.${dependencyKind} ? ${packageId} && cacheFeatures == combinedFeatures then
+                  cache
+                else
+                  mergePackageFeaturesImpl {
+                    features = builtins.attrNames combinedFeatures;
+                    featuresByPackageId = cache;
+                    inherit
+                      crateConfigs
+                      packageId
+                      target
+                      hostTarget
+                      splitHost
+                      forHost
+                      runTests
+                      rootPackageId
+                      ;
+                  }
+              )
+              cache
+              enabledDependencies;
         cacheWithSelf =
           let
-            cacheFeatures = featuresByPackageId.${packageId} or { };
+            cacheFeatures = featuresByPackageId.${kind}.${packageId} or { };
             combinedFeatures = cacheFeatures // listToSet enabledFeatures;
           in
           featuresByPackageId
           // {
-            "${packageId}" = combinedFeatures;
+            ${kind} = featuresByPackageId.${kind} // {
+              "${packageId}" = combinedFeatures;
+            };
           };
-        cacheWithDependencies = resolveDependencies cacheWithSelf "dep" (
+        cacheWithDependencies = resolveDependencies cacheWithSelf (if forHost then hostTarget else target) isHostDependency (
           crateConfig.dependencies or [ ]
-          ++ lib.optionals (runTests && packageId == rootPackageId) (crateConfig.devDependencies or [ ])
+          ++ lib.optionals (runTests && !forHost && packageId == rootPackageId) (crateConfig.devDependencies or [ ])
         );
-        cacheWithAll = resolveDependencies cacheWithDependencies "build" (
+        cacheWithAll = resolveDependencies cacheWithDependencies (if forHost then hostTarget else buildDependencyTarget) (_: splitHost || forHost) (
           crateConfig.buildDependencies or [ ]
         );
       in
       cacheWithAll;
 
-  # Returns the enabled dependencies given the enabled features.
+  /*
+    Returns the enabled dependencies given the enabled (expanded) features.
+
+    featureMap is the crate's feature map. It tells which optional
+    dependencies have no implicit feature of their own name (see
+    `depsWithoutImplicitFeature`).
+  */
   filterEnabledDependencies =
     { dependencies
     , features
     , target
+    , featureMap ? { }
     ,
     }:
       assert (builtins.isList dependencies);
       assert (builtins.isList features);
       assert (builtins.isAttrs target);
+      assert (builtins.isAttrs featureMap);
 
       let
         # Identical for every dep in this call; build the predicate arg once.
         targetArgs = { inherit features target; };
+        withoutImplicitFeature = depsWithoutImplicitFeature featureMap;
       in
       lib.filter
         (
           dep:
           (dep.target or (features: true)) targetArgs
-          && (!(dep.optional or false) || builtins.any (doesFeatureEnableDependency dep) features)
+          && (
+            !(dep.optional or false)
+            || builtins.any (doesFeatureEnableDependency withoutImplicitFeature dep) features
+          )
         )
         dependencies;
 
-  # Returns whether the given feature should enable the given dependency.
+  /*
+    Returns the names (renames, if renamed) of the dependencies that have no
+    implicit feature of their own name, as an attrset `name -> 1`.
+
+    Cargo defines an implicit feature `<name> = [ "dep:<name>" ]` for an
+    optional dependency only if no feature refers to it as `dep:<name>` and
+    the crate has no feature `<name>` of its own. `cargo metadata` lists that
+    implicit feature in the feature map, so an entry that is exactly
+    `<name> = [ "dep:<name>" ]` counts as implicit here; so does an empty one,
+    as before (feature maps without `dep:` entries).
+    https://doc.rust-lang.org/cargo/reference/features.html#optional-dependencies
+  */
+  depsWithoutImplicitFeature =
+    featureMap:
+      assert (builtins.isAttrs featureMap);
+      listToSet (
+        lib.concatMap
+          (
+            feature:
+            let
+              entries = featureMap.${feature};
+              isImplicit = entries == [ "dep:${feature}" ] || entries == [ ];
+            in
+            lib.optional (!isImplicit) feature
+            ++ lib.concatMap
+              (
+                entry:
+                let
+                  depName = lib.removePrefix "dep:" entry;
+                in
+                lib.optional (lib.hasPrefix "dep:" entry && depName != feature) depName
+              )
+              entries
+          )
+          (builtins.attrNames featureMap)
+      );
+
+  /*
+    Returns whether the given (expanded) feature enables the given optional
+    dependency: `dep:<name>` and `<name>/<feature>` do, and so does the
+    implicit feature `<name>` where Cargo defines one. Where it does not
+    (`withoutImplicitFeature ? <name>`), a feature named `<name>` is the
+    crate's own feature: it enables the dependency only through a
+    `dep:<name>` it expands to.
+  */
   doesFeatureEnableDependency =
-    dependency:
+    withoutImplicitFeature: dependency:
     # Callers partially apply this once per dependency, then test every feature,
     # so hoist the dep-invariant strings out of the per-feature comparison.
     let
       name = dependency.rename or dependency.name;
+      hasImplicitFeature = !(withoutImplicitFeature ? ${name});
       depName = "dep:" + name;
       prefix = "${name}/";
       len = builtins.stringLength prefix;
     in
     feature:
-    feature == name || feature == depName || builtins.substring 0 len feature == prefix;
+    (hasImplicitFeature && feature == name)
+    || feature == depName
+    || builtins.substring 0 len feature == prefix;
+
+  /*
+    Expands inputFeatures with featureMap and adds the features of enabled
+    optional dependencies (`enableFeatures`), until the crate's own features
+    that `enableFeatures` adds (see there) are expanded too, e.g.
+    `serde = [ "dep:serde" "tinystr/serde" ]` enabled by `serde/derive`.
+    Implicit features (`<name> = [ "dep:<name>" ]`) add nothing new and are
+    not expanded again.
+  */
+  expandAndEnableFeatures =
+    featureMap: dependencies: inputFeatures:
+    let
+      expanded = expandFeatures featureMap inputFeatures;
+      enabled = enableFeatures featureMap dependencies expanded;
+      isImplicitFeature = feature: featureMap.${feature} == [ "dep:${feature}" ];
+      addedOwnFeatures = builtins.filter
+        (feature:
+          featureMap ? ${feature}
+          && !(isImplicitFeature feature)
+          && !(builtins.elem feature expanded))
+        enabled;
+    in
+    if addedOwnFeatures == [ ] then
+      enabled
+    else
+      expandAndEnableFeatures featureMap dependencies enabled;
 
   /*
     Returns the expanded features for the given inputFeatures by applying the
@@ -21918,23 +23563,45 @@ rec {
     indirectly by dependency features. This function mimics Cargo's behavior
     described in a note at:
     https://doc.rust-lang.org/nightly/cargo/reference/features.html#dependency-features
+
+    Like Cargo, it adds the feature `<name>` of an enabled optional dependency
+    only where the crate has such a feature:
+    - the implicit feature, which Cargo defines only if no feature of
+      featureMap names the dependency as `dep:<name>`: it is added however
+      the dependency is enabled;
+    - otherwise, a feature `<name>` the crate defines itself (e.g. reqwest's
+      `rustls`, which enables more than the `rustls` dependency): it is added
+      only by `<name>/<feature>` (not `<name>?/<feature>`, not `dep:<name>`).
+    https://doc.rust-lang.org/cargo/reference/features.html#optional-dependencies
+
+    The added features are not expanded: see `expandAndEnableFeatures`.
   */
   enableFeatures =
-    dependencies: features:
+    featureMap: dependencies: features:
+      assert (builtins.isAttrs featureMap);
       assert (builtins.isList features);
       assert (builtins.isList dependencies);
       let
+        withoutImplicitFeature = depsWithoutImplicitFeature featureMap;
         additionalFeatures = lib.concatMap
           (
             dependency:
               assert (builtins.isAttrs dependency);
               let
-                enabled = builtins.any (doesFeatureEnableDependency dependency) features;
+                name = dependency.rename or dependency.name;
+                hasImplicitFeature = !(withoutImplicitFeature ? ${name});
+                enabled = builtins.any (doesFeatureEnableDependency withoutImplicitFeature dependency) features;
+                enabledByDependencyFeature = builtins.any (lib.hasPrefix "${name}/") features;
               in
-              if (dependency.optional or false) && enabled then
-                [ (dependency.rename or dependency.name) ]
-              else
-                [ ]
+              lib.optional
+                (
+                  (dependency.optional or false)
+                  && (
+                    (hasImplicitFeature && enabled)
+                    || (enabledByDependencyFeature && featureMap ? ${name})
+                  )
+                )
+                name
           )
           dependencies;
       in
