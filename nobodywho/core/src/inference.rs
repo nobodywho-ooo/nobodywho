@@ -216,8 +216,8 @@ struct Checkpoint {
     n_tokens: usize,
 }
 
-/// Only the recurrent part of the state, kept in device memory. Taking a new
-/// on-device snapshot invalidates the previous one, so there is at most one.
+/// Only the recurrent part of the state and the SWA window, kept in device memory.
+/// Taking a new on-device snapshot invalidates the previous one, so there is at most one.
 const CHECKPOINT_FLAGS: LlamaStateSeqFlags = LlamaStateSeqFlags::from_bits(
     LlamaStateSeqFlags::PARTIAL_ONLY.bits() | LlamaStateSeqFlags::ON_DEVICE.bits(),
 );
@@ -247,8 +247,10 @@ pub(crate) struct InferenceEngine<'a> {
     kv_mirror: TokenizerChunks,
     /// Generated tokens not yet merged into `kv_mirror`, so each one isn't a re-hash.
     pending_generated: Vec<LlamaToken>,
-    /// Whether the model has recurrent memory, which needs checkpoints to rewind.
-    needs_checkpoints: bool,
+    /// Whether the model has recurrent memory, which can't be cut partway at all.
+    has_recurrent_memory: bool,
+    /// The sliding-window size, if the SWA cache keeps only the window.
+    n_swa: Option<u32>,
     /// Always covers a prefix of `kv_mirror` that hasn't changed since it was taken.
     checkpoint: Option<Checkpoint>,
     /// A second checkpoint where the first message's content starts, so a new conversation
@@ -311,7 +313,13 @@ impl<'a> InferenceEngine<'a> {
             warn!("{}", w);
         }
 
+        // A full-size SWA cache can be cut anywhere, but costs as much as full attention
+        // (4.8 GB at 24k tokens for Gemma 4 26B). The windowed cache can only be cut inside
+        // the window, and rewinds further back to checkpoints, like recurrent models. MTP
+        // rollbacks always stay inside the window.
+        let n_swa = sliding_window(&model.language_model).filter(|_| !use_embeddings);
         let ctx_params = LlamaContextParams::default()
+            .with_swa_full(n_swa.is_none())
             .with_n_ctx(std::num::NonZero::new(planned_n_ctx))
             .with_n_batch(planned_n_ctx) // n_batch sets the max size of a batch (i.e. max prompt size)
             .with_n_ubatch(n_ubatch)
@@ -381,6 +389,7 @@ impl<'a> InferenceEngine<'a> {
             },
             tokenizer,
             use_embeddings,
+            n_swa,
         ))
     }
 
@@ -391,11 +400,12 @@ impl<'a> InferenceEngine<'a> {
         batch_capacity: BatchCapacity,
         tokenizer: Tokenizer<'a>,
         use_embeddings: bool,
+        n_swa: Option<u32>,
     ) -> Self {
         // The batch limit is sequence IDs per token; each embedding token
         // belongs to one sequence.
         let batch = LlamaBatch::new(ctx.n_ctx() as usize, 1);
-        let needs_checkpoints = model.is_recurrent() || model.is_hybrid();
+        let has_recurrent_memory = model.is_recurrent() || model.is_hybrid();
 
         Self {
             n_past: 0,
@@ -407,14 +417,17 @@ impl<'a> InferenceEngine<'a> {
             use_embeddings,
             kv_mirror: TokenizerChunks::new(),
             pending_generated: Vec::new(),
-            needs_checkpoints,
+            has_recurrent_memory,
+            n_swa,
             checkpoint: None,
             prefix_checkpoint: None,
         }
     }
 
+    /// Whether the model has recurrent memory or a windowed SWA cache, which need
+    /// checkpoints to rewind.
     pub(crate) fn needs_checkpoints(&self) -> bool {
-        self.needs_checkpoints
+        self.has_recurrent_memory || self.n_swa.is_some()
     }
 
     /// Our record of the chunks in the KV cache at positions `[0, n_past)`; merges pending generated tokens first.
@@ -750,8 +763,16 @@ impl<'a> InferenceEngine<'a> {
         // Media can't be split, so a cut inside one moves back to its start and it is re-read.
         let (index, position) = self.kv_mirror.cut_at(start_index);
         // Recurrent and hybrid models can only cut within the last decode, which we don't have a way of checking.
-        // Instead those models always fall back to the last checkpoint or a full reset.
-        let seq_rm_success = if !self.needs_checkpoints() || index == 0 {
+        // A windowed SWA cache can be cut while it still holds the window of the next token,
+        // which attends to positions above `position - n_swa` (same rule as llama.cpp's server).
+        // Otherwise those models fall back to the last checkpoint or a full reset.
+        let can_cut = index == 0
+            || (!self.has_recurrent_memory
+                && self.n_swa.is_none_or(|n_swa| {
+                    let pos_min = self.ctx.kv_cache_seq_pos_min(0);
+                    pos_min == 0 || (pos_min >= 0 && pos_min < position as i32 - n_swa as i32 + 2)
+                }));
+        let seq_rm_success = if can_cut {
             self.ctx
                 .clear_kv_cache_seq(Some(0), Some(position as u32), None)?
         } else {
@@ -1030,6 +1051,18 @@ impl<E> From<ReadError> for BatchedReadError<E> {
     }
 }
 
+/// The window size of a model with sliding-window attention layers (e.g. Gemma 3/4), from
+/// the GGUF metadata (`<arch>.attention.sliding_window`).
+// FIXME(jonathan): expose llama_model_n_swa in llamacpprs
+fn sliding_window(model: &LlamaModel) -> Option<u32> {
+    model
+        .meta_val_str("general.architecture")
+        .and_then(|arch| model.meta_val_str(&format!("{arch}.attention.sliding_window")))
+        .ok()
+        .and_then(|window| window.parse().ok())
+        .filter(|&window| window > 0)
+}
+
 fn embedding_batch_ranges(
     token_counts: &[usize],
     n_batch: usize,
@@ -1125,6 +1158,7 @@ mod tests {
                 capacity,
                 tokenizer,
                 false,
+                None,
             )
         };
         let sync = |engine: &mut InferenceEngine, tokens: &[LlamaToken]| {
