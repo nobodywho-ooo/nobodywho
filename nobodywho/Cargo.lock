@@ -2863,7 +2863,7 @@ dependencies = [
 [[package]]
 name = "llama-cpp-2"
 version = "0.1.162"
-source = "git+https://github.com/nobodywho-ooo/llama-cpp-rs.git?branch=gguf-tensor-info#bf4993458c47c3fbe2c0ba07bfa68212480c1208"
+source = "git+https://github.com/nobodywho-ooo/llama-cpp-rs.git?branch=update-llama-cpp-v1.1.1#2c66c8dfefee534b4ded4ae980de76de3dd9d909"
 dependencies = [
  "enumflags2",
  "llama-cpp-sys-2",
@@ -2877,7 +2877,7 @@ dependencies = [
 [[package]]
 name = "llama-cpp-sys-2"
 version = "0.1.162"
-source = "git+https://github.com/nobodywho-ooo/llama-cpp-rs.git?branch=gguf-tensor-info#bf4993458c47c3fbe2c0ba07bfa68212480c1208"
+source = "git+https://github.com/nobodywho-ooo/llama-cpp-rs.git?branch=update-llama-cpp-v1.1.1#2c66c8dfefee534b4ded4ae980de76de3dd9d909"
 dependencies = [
  "cc",
  "cmake",
@@ -6140,7 +6140,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
