@@ -5154,6 +5154,37 @@ mod tests {
         assert_cache_matches_render(model, ChatConfig::default(), "Say hi in one word.".into());
     }
 
+    /// A windowed SWA cache can't be cut, so a new turn rewinds to a checkpoint. The reply
+    /// must match one computed from a fresh context.
+    #[test]
+    fn test_windowed_swa_rewind_matches_fresh_context() {
+        let Some(model) = test_utils::load_model_from_env("TEST_VISION_MODEL", None) else {
+            return;
+        };
+        let config = || ChatConfig {
+            n_ctx: 4096,
+            sampler_config: Some(SamplerPresets::greedy()),
+            ..Default::default()
+        };
+        let reply = |chat: &mut Chat, prompt: &str| {
+            chat.ask(prompt.into())
+                .unwrap()
+                .response(chat, Some(48), true)
+                .unwrap()
+                .content
+        };
+        let mut chat = Chat::new(Arc::clone(&model), config()).unwrap();
+        assert!(chat.engine().needs_checkpoints());
+        reply(&mut chat, "Name three colors.");
+        let reused = reply(&mut chat, "Now name three animals.");
+
+        let mut history = chat.messages.clone().into_vec();
+        history.truncate(history.len() - 2);
+        let mut fresh = Chat::new(model, config()).unwrap();
+        fresh.set_chat_history(history).unwrap();
+        assert_eq!(reused, reply(&mut fresh, "Now name three animals."));
+    }
+
     /// Qwen3.5 gives an image fewer KV positions than tokens (M-RoPE).
     #[test]
     fn test_cache_matches_render_mrope_image() {
