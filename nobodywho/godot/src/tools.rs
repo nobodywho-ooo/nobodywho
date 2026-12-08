@@ -246,16 +246,18 @@ fn argument_order(callable: &Callable, schema: &serde_json::Value) -> Result<Vec
         .ok_or("schema must have an object-valued 'properties' key")?;
 
     match bound_method_args(callable) {
-        Ok((_, args)) => {
-            args.into_iter()
-                .map(|arg| {
-                    let name = arg.get_or_nil("name").to::<GString>().to_string();
-                    props.contains_key(&name).then_some(name.clone()).ok_or(format!(
-                    "schema 'properties' is missing argument '{name}' declared on the method"
-                ))
-                })
-                .collect()
-        }
+        Ok((_, args)) => args
+            .into_iter()
+            .map(|arg| {
+                let name = arg.get_or_nil("name").to::<GString>().to_string();
+                props
+                    .contains_key(&name)
+                    .then_some(name.clone())
+                    .ok_or(format!(
+                        "schema 'properties' is missing argument '{name}' declared on the method"
+                    ))
+            })
+            .collect(),
         Err(_) => Ok(props.keys().cloned().collect()),
     }
 }

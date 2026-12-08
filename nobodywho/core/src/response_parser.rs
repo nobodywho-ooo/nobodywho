@@ -145,7 +145,7 @@ impl ResponseParser {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::output_format::{qwen3, ResolvedFormat};
+    use crate::output_format::{ResolvedFormat, qwen3};
     use crate::test_utils::load_test_vocab;
     use llama_cpp_2::model::LlamaModel;
     use serde_json::json;

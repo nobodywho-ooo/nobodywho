@@ -2,7 +2,7 @@ use crate::errors::TextToSpeechError;
 use crate::huggingface;
 #[cfg(feature = "kokoro")]
 use crate::text_to_speech::kokoro;
-use crate::text_to_speech::{pocket, supertonic, TextToSpeechConfig, TextToSpeechDevice};
+use crate::text_to_speech::{TextToSpeechConfig, TextToSpeechDevice, pocket, supertonic};
 use std::time::Instant;
 use tracing::info;
 

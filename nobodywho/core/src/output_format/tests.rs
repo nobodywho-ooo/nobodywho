@@ -2,7 +2,7 @@ use super::grammar::{escape_lark_string, json_schema_for_llguidance, properties,
 use super::*;
 use crate::test_utils::{load_gemma4_vocab, load_test_vocab};
 use crate::tool_calling::{Tool, ToolCall};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::sync::Arc;
 
 // ============================================================================
@@ -1354,7 +1354,7 @@ fn marked_tokens(
 
 fn accepts_tokens(model: &llama_cpp_2::model::LlamaModel, grammar: &str, tokens: &[u32]) -> bool {
     use llguidance::toktrie::InferenceCapabilities;
-    use llguidance::{api::TopLevelGrammar, Matcher, ParserFactory};
+    use llguidance::{Matcher, ParserFactory, api::TopLevelGrammar};
 
     let tok_env = llama_cpp_2::sampling::LlamaSampler::llguidance_tok_env(model);
     let factory = ParserFactory::new(&tok_env, InferenceCapabilities::default(), &[]).unwrap();
@@ -1533,7 +1533,7 @@ fn gemma4_grammar_accepts_calls_through_the_real_vocabulary() {
 fn qwen3_formatting_is_what_its_template_writes() {
     use crate::chat::Message;
     use crate::content::MessageContent;
-    use crate::template::{select_template, ChatTemplateContext};
+    use crate::template::{ChatTemplateContext, select_template};
 
     let model = load_test_vocab();
     let template = select_template(&model, true).unwrap();

@@ -1,7 +1,7 @@
 use core::fmt;
 use std::{
     io::ErrorKind,
-    panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
+    panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
 };
 
 /// A worker that asynchronously processes CPU-blocking tasks.
@@ -145,7 +145,7 @@ impl fmt::Debug for AsyncWorker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::panic::{catch_unwind, AssertUnwindSafe};
+    use std::panic::{AssertUnwindSafe, catch_unwind};
     use std::sync::atomic::Ordering;
     use std::sync::{Arc, Mutex};
 

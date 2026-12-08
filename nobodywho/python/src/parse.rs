@@ -1,12 +1,12 @@
 // Parser module using nom
 use nom::{
+    IResult, Parser,
     branch::alt,
     bytes::complete::{tag, tag_no_case},
     character::complete::multispace0,
     combinator::map,
     multi::separated_list1,
     sequence::{delimited, separated_pair},
-    IResult, Parser,
 };
 
 fn comma_sep(input: &str) -> IResult<&str, &str> {

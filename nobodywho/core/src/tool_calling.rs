@@ -4,9 +4,9 @@
 use bashkit::{ExecutionLimits, InMemoryFs};
 use monty::MontyRun;
 use monty_types::{
-    CompileOptions, PrintWriter, ResourceLimits, ResourceTracker, DEFAULT_MAX_SUSPENSIONS,
+    CompileOptions, DEFAULT_MAX_SUSPENSIONS, PrintWriter, ResourceLimits, ResourceTracker,
 };
-use serde::{ser::Serializer, Deserialize, Serialize};
+use serde::{Deserialize, Serialize, ser::Serializer};
 use std::{sync::Arc, time::Duration};
 
 /// A tool that can be called by the LLM.
@@ -76,7 +76,12 @@ impl Tool {
                         return "ERROR: Code parameter could not be extracted".to_string();
                     };
 
-                    let runner = match MontyRun::new(code.to_string(), "script.py", vec![], CompileOptions::default()) {
+                    let runner = match MontyRun::new(
+                        code.to_string(),
+                        "script.py",
+                        vec![],
+                        CompileOptions::default(),
+                    ) {
                         Ok(runner) => runner,
                         Err(e) => return format!("ERROR: Failed to create Python runner: {e}"),
                     };
@@ -90,7 +95,11 @@ impl Tool {
                         max_suspensions: DEFAULT_MAX_SUSPENSIONS, // we dont let the user configure this
                     };
 
-                    match runner.run(vec![], ResourceTracker::new(limits), PrintWriter::collect_string(&mut output)) {
+                    match runner.run(
+                        vec![],
+                        ResourceTracker::new(limits),
+                        PrintWriter::collect_string(&mut output),
+                    ) {
                         Ok(_) => output,
                         Err(e) => format!("ERROR: Failed to run Python code: {e}"),
                     }

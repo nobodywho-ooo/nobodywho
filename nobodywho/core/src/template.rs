@@ -162,15 +162,21 @@ impl ChatTemplate {
     /// (this is what llama.cpp does for the gemma template too)
     /// `None` when it does not start that way, leaving nothing to fold.
     fn concat_system_and_first_user_messages(&self, messages: &[Message]) -> Option<Vec<Message>> {
-        let [Message::System {
-            content: system_content,
-        }, Message::User {
-            content: user_content,
-        }, rest @ ..] = messages
+        let [
+            Message::System {
+                content: system_content,
+            },
+            Message::User {
+                content: user_content,
+            },
+            rest @ ..,
+        ] = messages
         else {
             return None;
         };
-        warn!("System role not supported by this chat template. Concatenating first user message and system prompt.");
+        warn!(
+            "System role not supported by this chat template. Concatenating first user message and system prompt."
+        );
         // Prepend the system prompt as a text part rather than stringifying the
         // whole content, so any media in the first user message keeps its position.
         let prefix = ContentPart::text(format!("{system_content}\n\n"));
@@ -464,8 +470,7 @@ mod tests {
         ];
         let rendered5 = chat_template.render(&messages, &ctx, true).unwrap();
 
-        let expected5 =
-            "<|bos|><｜User｜>What's 2+2?<｜Assistant｜>4<｜end▁of▁sentence｜><｜User｜>Thanks!<｜Assistant｜>";
+        let expected5 = "<|bos|><｜User｜>What's 2+2?<｜Assistant｜>4<｜end▁of▁sentence｜><｜User｜>Thanks!<｜Assistant｜>";
         assert_eq!(rendered5, expected5);
 
         // Test 6: Empty messages (no generation prompt by default)

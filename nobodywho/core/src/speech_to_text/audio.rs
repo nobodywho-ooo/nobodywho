@@ -13,7 +13,7 @@ use rubato::{
 use std::path::Path;
 use symphonia_bundle_mp3::{MpaDecoder, MpaReader};
 use symphonia_core::audio::{AudioBufferRef, SampleBuffer};
-use symphonia_core::codecs::{Decoder, DecoderOptions, CODEC_TYPE_NULL};
+use symphonia_core::codecs::{CODEC_TYPE_NULL, Decoder, DecoderOptions};
 use symphonia_core::errors::Error as SymphoniaError;
 use symphonia_core::formats::{FormatOptions, FormatReader, Packet};
 use symphonia_core::io::{MediaSourceStream, MediaSourceStreamOptions};
@@ -189,7 +189,7 @@ impl Iterator for PacketIter<'_> {
                 Err(SymphoniaError::IoError(e))
                     if e.kind() == std::io::ErrorKind::UnexpectedEof =>
                 {
-                    return None
+                    return None;
                 }
                 Err(e) => return Some(Err(SpeechToTextError::Audio(format!("read packet: {e}")))),
             }

@@ -7,11 +7,11 @@ use crate::errors::{
 use crate::llm;
 use crate::memory;
 use crate::tokenizer::{
-    find_chunks_prefix_difference, ProjectionModel, Tokenizer, TokenizerChunk, TokenizerChunks,
+    ProjectionModel, Tokenizer, TokenizerChunk, TokenizerChunks, find_chunks_prefix_difference,
 };
+use llama_cpp_2::context::LlamaContext;
 use llama_cpp_2::context::kv_cache::KvCacheConversionError;
 use llama_cpp_2::context::params::{LlamaContextParams, LlamaContextType, LlamaPoolingType};
-use llama_cpp_2::context::LlamaContext;
 use llama_cpp_2::llama_batch::LlamaBatch;
 use llama_cpp_2::model::LlamaModel;
 use llama_cpp_2::mtmd::MtmdBitmap;

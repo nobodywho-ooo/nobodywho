@@ -1024,9 +1024,11 @@ mod tests {
 
         assert!(matches!(result, Err(LoadModelError::DownloadCancelled)));
         assert!(!target.exists());
-        assert!(std::fs::read_dir(directory.path())
-            .unwrap()
-            .all(|entry| !entry.unwrap().path().to_string_lossy().ends_with(".part")));
+        assert!(
+            std::fs::read_dir(directory.path())
+                .unwrap()
+                .all(|entry| !entry.unwrap().path().to_string_lossy().ends_with(".part"))
+        );
         server.join().unwrap();
     }
 
@@ -1083,34 +1085,36 @@ mod tests {
 
     #[test]
     fn resolves_url_of_llama_scheme_model() {
-        let cases = [(
-            "ggml-org/Qwen3.8-27B-GGUF:Q8_0",
-            "https://huggingface.co/ggml-org/Qwen3.8-27B-GGUF/resolve/main/Qwen3.8-27B-Q8_0.gguf",
-        ),
-        (
-            "ggml-org/Qwen3.8-27B-GGUF:Q4_K_M",
-            "https://huggingface.co/ggml-org/Qwen3.8-27B-GGUF/resolve/main/Qwen3.8-27B-Q4_K_M.gguf"
-        ),
-        (
-            "ggml-org/Laguna-XS-2.1-GGUF:Q8_0",
-            "https://huggingface.co/ggml-org/Laguna-XS-2.1-GGUF/resolve/main/Laguna-XS-2.1-Q8_0.gguf"
-        ),
-        (
-            "ggml-org/Laguna-XS-2.1-GGUF:Q4_K_M",
-            "https://huggingface.co/ggml-org/Laguna-XS-2.1-GGUF/resolve/main/Laguna-XS-2.1-Q4_K_M.gguf"
-        ),
-        (
-            "XHToken/Spark-X2.5-4B-GGUF:Q8_0",
-            "https://huggingface.co/XHToken/Spark-X2.5-4B-GGUF/resolve/main/Spark-X2.5-4B-Q8_0.gguf"
-        ),
-        (
-            "peculiar-ragdoll/Tiel-Coder-35B-A3B-GGUF:UD-IQ3_XXS",
-            "https://huggingface.co/peculiar-ragdoll/Tiel-Coder-35B-A3B-GGUF/resolve/main/Tiel-Coder-35B-A3B-UD-IQ3_XXS.gguf"
-        ),
-        (
-            "microsoft/Phi-3-mini-4k-instruct-gguf:q4",
-            "https://huggingface.co/microsoft/Phi-3-mini-4k-instruct-gguf/resolve/main/Phi-3-mini-4k-instruct-q4.gguf"
-        )];
+        let cases = [
+            (
+                "ggml-org/Qwen3.8-27B-GGUF:Q8_0",
+                "https://huggingface.co/ggml-org/Qwen3.8-27B-GGUF/resolve/main/Qwen3.8-27B-Q8_0.gguf",
+            ),
+            (
+                "ggml-org/Qwen3.8-27B-GGUF:Q4_K_M",
+                "https://huggingface.co/ggml-org/Qwen3.8-27B-GGUF/resolve/main/Qwen3.8-27B-Q4_K_M.gguf",
+            ),
+            (
+                "ggml-org/Laguna-XS-2.1-GGUF:Q8_0",
+                "https://huggingface.co/ggml-org/Laguna-XS-2.1-GGUF/resolve/main/Laguna-XS-2.1-Q8_0.gguf",
+            ),
+            (
+                "ggml-org/Laguna-XS-2.1-GGUF:Q4_K_M",
+                "https://huggingface.co/ggml-org/Laguna-XS-2.1-GGUF/resolve/main/Laguna-XS-2.1-Q4_K_M.gguf",
+            ),
+            (
+                "XHToken/Spark-X2.5-4B-GGUF:Q8_0",
+                "https://huggingface.co/XHToken/Spark-X2.5-4B-GGUF/resolve/main/Spark-X2.5-4B-Q8_0.gguf",
+            ),
+            (
+                "peculiar-ragdoll/Tiel-Coder-35B-A3B-GGUF:UD-IQ3_XXS",
+                "https://huggingface.co/peculiar-ragdoll/Tiel-Coder-35B-A3B-GGUF/resolve/main/Tiel-Coder-35B-A3B-UD-IQ3_XXS.gguf",
+            ),
+            (
+                "microsoft/Phi-3-mini-4k-instruct-gguf:q4",
+                "https://huggingface.co/microsoft/Phi-3-mini-4k-instruct-gguf/resolve/main/Phi-3-mini-4k-instruct-q4.gguf",
+            ),
+        ];
 
         for (input, expected_url) in cases {
             let parsed = parse_model_path(input).unwrap();

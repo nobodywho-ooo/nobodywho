@@ -1,6 +1,6 @@
 use crate::errors::TextToSpeechError;
-use crate::text_to_speech::architecture::TextToSpeechArchitectureImpl;
 use crate::text_to_speech::TextToSpeechDevice;
+use crate::text_to_speech::architecture::TextToSpeechArchitectureImpl;
 use ndarray::{Array, Array3};
 use ort::session::Session;
 use ort::value::Tensor;

@@ -1374,7 +1374,7 @@ fn create_text_to_speech(
                     _ => {
                         return Err(text_to_speech_error(
                             "precision must be 'int8' or 'fp32' for Pocket TTS",
-                        ))
+                        ));
                     }
                 };
             }

@@ -51,9 +51,9 @@ pub fn send_llamacpp_logs_to_tracing() {
 
 #[cfg(test)]
 pub(crate) mod test_utils {
-    use crate::llm::{get_model, Model};
+    use crate::llm::{Model, get_model};
     use crate::send_llamacpp_logs_to_tracing;
-    use llama_cpp_2::model::{params::LlamaModelParams, LlamaModel};
+    use llama_cpp_2::model::{LlamaModel, params::LlamaModelParams};
     use std::sync::{Arc, Once};
 
     static INIT: Once = Once::new();

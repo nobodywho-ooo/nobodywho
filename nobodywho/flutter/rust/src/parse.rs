@@ -1,11 +1,11 @@
 use nom::{
+    IResult, Parser,
     branch::alt,
     bytes::complete::{tag, tag_no_case, take_while},
     character::complete::{alphanumeric1, multispace0},
     combinator::{map, recognize},
     multi::separated_list1,
     sequence::{delimited, preceded, separated_pair},
-    IResult, Parser,
 };
 
 fn comma_sep(input: &str) -> IResult<&str, &str> {

@@ -33,17 +33,17 @@ use crate::inference::InferenceEngine;
 use crate::llm;
 use crate::output_format::{self, FormatError, ModelOutput, ResolvedFormat};
 use crate::response_parser::ResponseParser;
-use crate::sampler::{read_sampler_from_metadata, GrammarFactory, SamplerConfig};
-use crate::template::{select_template, ChatTemplate, ChatTemplateContext};
+use crate::sampler::{GrammarFactory, SamplerConfig, read_sampler_from_metadata};
+use crate::template::{ChatTemplate, ChatTemplateContext, select_template};
 use crate::tokenizer::{
-    find_chunks_prefix_difference, ChunkId, Prompt, Promptable, TokenizerChunk, TokenizerChunks,
+    ChunkId, Prompt, Promptable, TokenizerChunk, TokenizerChunks, find_chunks_prefix_difference,
 };
 use crate::tool_calling::{Tool, ToolCall};
 use crate::worker::AsyncWorker;
 use ahash::AHasher;
 use indexmap::IndexMap;
-use llama_cpp_2::context::params::LlamaPoolingType;
 use llama_cpp_2::context::LlamaContext;
+use llama_cpp_2::context::params::LlamaPoolingType;
 use llama_cpp_2::mtmd::MtmdBitmap;
 use llama_cpp_2::sampling::LlamaSampler;
 use llama_cpp_2::token::LlamaToken;
@@ -3479,8 +3479,8 @@ mod tests {
     /// Below keep_first_turns + keep_last_turns turns nothing is deletable, so the
     /// shift leaves the history alone however oversized it is.
     #[test]
-    fn test_context_shift_below_deletable_threshold_is_a_noop(
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    fn test_context_shift_below_deletable_threshold_is_a_noop()
+    -> Result<(), Box<dyn std::error::Error>> {
         let model = test_utils::load_test_model();
 
         let defaults = ContextShiftOptions::default();
@@ -3706,8 +3706,8 @@ mod tests {
     /// `complete()` can hand over a history that does not start with a user
     /// message. That prefix, and the first turn, both survive the shift.
     #[test]
-    fn test_context_shift_preserves_prefix_before_first_user_message(
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    fn test_context_shift_preserves_prefix_before_first_user_message()
+    -> Result<(), Box<dyn std::error::Error>> {
         let model = test_utils::load_test_model();
         let mut worker = Chat::new(
             model,

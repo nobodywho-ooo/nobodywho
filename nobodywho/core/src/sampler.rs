@@ -4,7 +4,7 @@ use llama_cpp_2::sampling::LlamaSampler;
 use llama_cpp_2::token::logit_bias::LlamaLogitBias;
 use llama_cpp_2::{model::LlamaModel, token::LlamaToken};
 use llguidance::toktrie::{InferenceCapabilities, TokEnv};
-use llguidance::{api::TopLevelGrammar, Matcher, ParserFactory};
+use llguidance::{Matcher, ParserFactory, api::TopLevelGrammar};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
@@ -912,10 +912,12 @@ mod tests {
         assert!(sampler.steps.iter().any(
             |step| matches!(step, ShiftStep::Temperature { temperature } if *temperature == 0.7)
         ));
-        assert!(sampler
-            .steps
-            .iter()
-            .any(|step| matches!(step, ShiftStep::TopP { top_p, .. } if *top_p == 0.8)));
+        assert!(
+            sampler
+                .steps
+                .iter()
+                .any(|step| matches!(step, ShiftStep::TopP { top_p, .. } if *top_p == 0.8))
+        );
         assert!(SamplerConfig::from_openai_parameters(Some(f32::NAN), None, None).is_err());
         assert!(SamplerConfig::from_openai_parameters(None, Some(f32::NAN), None).is_err());
         Ok(())

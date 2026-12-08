@@ -19,9 +19,9 @@
 
 use crate::errors::TextToSpeechError;
 use crate::text_to_speech::architecture::TextToSpeechArchitectureImpl;
-use crate::text_to_speech::{TextToSpeechDevice, DEFAULT_SAMPLE_RATE};
+use crate::text_to_speech::{DEFAULT_SAMPLE_RATE, TextToSpeechDevice};
 use espeak_ng::Translator;
-use misaki_rs::{language::Language, G2P};
+use misaki_rs::{G2P, language::Language};
 use ort::session::Session;
 use ort::value::Tensor;
 use safetensors::tensor::{Dtype, SafeTensors};

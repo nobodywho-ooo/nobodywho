@@ -7,8 +7,8 @@ pub use crate::onnx::Device;
 pub use crate::stream::{StreamOutput, TokenStream, TokenStreamAsync};
 pub use architectures::WhisperConfig;
 use std::path::PathBuf;
-use std::sync::mpsc;
 use std::sync::Arc;
+use std::sync::mpsc;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 // ---------------------------------------------------------------------------

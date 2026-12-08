@@ -254,7 +254,7 @@ fn build_text_to_speech_config(
                     "int8" => nobodywho::text_to_speech::PocketTtsPrecision::Int8,
                     "fp32" => nobodywho::text_to_speech::PocketTtsPrecision::Fp32,
                     _ => {
-                        return Err("precision must be 'int8' or 'fp32' for Pocket TTS".to_string())
+                        return Err("precision must be 'int8' or 'fp32' for Pocket TTS".to_string());
                     }
                 };
             }
@@ -323,10 +323,14 @@ impl Model {
     #[flutter_rust_bridge::frb]
     pub fn load(
         model_path: &str,
-        #[frb(default = "noopOnDownloadProgress")] on_download_progress: impl Fn(i64, i64) -> DartFnFuture<()>
-            + Send
-            + Sync
-            + 'static,
+        #[frb(default = "noopOnDownloadProgress")] on_download_progress: impl Fn(
+            i64,
+            i64,
+        )
+            -> DartFnFuture<()>
+        + Send
+        + Sync
+        + 'static,
         #[frb(default = true)] use_gpu: bool,
         #[frb(default = "null")] projection_model_path: Option<String>,
         #[frb(default = "null")] draft_model_path: Option<String>,
@@ -358,10 +362,13 @@ impl Model {
 pub fn download_model(
     model_path: String,
     #[frb(default = "const {}")] headers: HashMap<String, String>,
-    #[frb(default = "noopOnDownloadProgress")] on_download_progress: impl Fn(i64, i64) -> DartFnFuture<()>
-        + Send
-        + Sync
-        + 'static,
+    #[frb(default = "noopOnDownloadProgress")] on_download_progress: impl Fn(
+        i64,
+        i64,
+    ) -> DartFnFuture<()>
+    + Send
+    + Sync
+    + 'static,
 ) -> Result<String, String> {
     let headers_vec: Vec<(String, String)> = headers.into_iter().collect();
     nobodywho::llm::download_model(
@@ -539,10 +546,14 @@ impl RustChat {
     #[allow(clippy::too_many_arguments)]
     pub fn from_path(
         model_path: &str,
-        #[frb(default = "noopOnDownloadProgress")] on_download_progress: impl Fn(i64, i64) -> DartFnFuture<()>
-            + Send
-            + Sync
-            + 'static,
+        #[frb(default = "noopOnDownloadProgress")] on_download_progress: impl Fn(
+            i64,
+            i64,
+        )
+            -> DartFnFuture<()>
+        + Send
+        + Sync
+        + 'static,
         #[frb(default = "null")] projection_model_path: Option<String>,
         #[frb(default = "null")] draft_model_path: Option<String>,
         #[frb(default = "null")] system_prompt: Option<String>,
@@ -1089,10 +1100,14 @@ impl Encoder {
     #[flutter_rust_bridge::frb]
     pub fn from_path(
         model_path: &str,
-        #[frb(default = "noopOnDownloadProgress")] on_download_progress: impl Fn(i64, i64) -> DartFnFuture<()>
-            + Send
-            + Sync
-            + 'static,
+        #[frb(default = "noopOnDownloadProgress")] on_download_progress: impl Fn(
+            i64,
+            i64,
+        )
+            -> DartFnFuture<()>
+        + Send
+        + Sync
+        + 'static,
         #[frb(default = 4096)] n_ctx: u32,
         #[frb(default = true)] use_gpu: bool,
     ) -> Result<Self, String> {
@@ -1155,10 +1170,14 @@ impl CrossEncoder {
     #[flutter_rust_bridge::frb]
     pub fn from_path(
         model_path: &str,
-        #[frb(default = "noopOnDownloadProgress")] on_download_progress: impl Fn(i64, i64) -> DartFnFuture<()>
-            + Send
-            + Sync
-            + 'static,
+        #[frb(default = "noopOnDownloadProgress")] on_download_progress: impl Fn(
+            i64,
+            i64,
+        )
+            -> DartFnFuture<()>
+        + Send
+        + Sync
+        + 'static,
         #[frb(default = 4096)] n_ctx: u32,
         #[frb(default = true)] use_gpu: bool,
     ) -> Result<Self, String> {
@@ -1229,10 +1248,14 @@ impl Decision {
     #[flutter_rust_bridge::frb]
     pub fn from_path(
         model_path: &str,
-        #[frb(default = "noopOnDownloadProgress")] on_download_progress: impl Fn(i64, i64) -> DartFnFuture<()>
-            + Send
-            + Sync
-            + 'static,
+        #[frb(default = "noopOnDownloadProgress")] on_download_progress: impl Fn(
+            i64,
+            i64,
+        )
+            -> DartFnFuture<()>
+        + Send
+        + Sync
+        + 'static,
         #[frb(default = 1024)] n_ctx: u32,
         #[frb(default = true)] use_gpu: bool,
     ) -> Result<Self, String> {
@@ -1393,13 +1416,15 @@ fn dart_function_type_to_json_schema(
             return Err(format!(
                 "Error while parsing runtime_type. Input: {}",
                 e.input
-            ))
+            ));
         }
         Err(_) => return Err("Something has gone horribly wrong while parsing!".into()),
     };
 
     if parse::return_type_parser(return_type).is_err() {
-        tracing::warn!("Return type of this tool should be `String or Future<String>`. Anything else will be cast to string, which might lead to unexpected results.")
+        tracing::warn!(
+            "Return type of this tool should be `String or Future<String>`. Anything else will be cast to string, which might lead to unexpected results."
+        )
     }
 
     let mut properties = serde_json::Map::new();

@@ -5,7 +5,7 @@
 //! boilerplate.
 
 use ort::environment::Environment;
-use ort::ep::{ExecutionProviderDispatch, CPU};
+use ort::ep::{CPU, ExecutionProviderDispatch};
 use ort::session::Session;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -45,7 +45,7 @@ pub fn execution_providers(device: Device) -> Result<Vec<ExecutionProviderDispat
     target_arch = "x86_64"
 ))]
 fn cuda_provider(device: Device) -> Result<Option<ExecutionProviderDispatch>, ort::Error> {
-    use ort::ep::{ExecutionProvider, CUDA};
+    use ort::ep::{CUDA, ExecutionProvider};
     Ok(match device {
         Device::Cuda => Some(CUDA::default().build().error_on_failure()),
         Device::Auto if CUDA::is_available().unwrap_or(false) => {

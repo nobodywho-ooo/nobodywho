@@ -1,6 +1,6 @@
 use crate::errors::VoiceActivityDetectionError;
 use crate::huggingface;
-use crate::onnx::{load_session, Device};
+use crate::onnx::{Device, load_session};
 use crate::voice_activity_detection::events::{
     DebounceConfig, Debouncer, VoiceActivityDetectionEvent,
 };
