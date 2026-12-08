@@ -15,11 +15,6 @@ pub(crate) struct ModelArchitecture {
     pub n_head_kv: u32,
 }
 
-pub struct LoadingPlan {
-    pub gpu_layers: u32,
-    pub warnings: Vec<String>,
-}
-
 /// Free and total bytes of one memory pool.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Memory {
@@ -192,29 +187,21 @@ pub(crate) fn plan_model_loading(
     model_path: &Path,
     mmproj_path: Option<&Path>,
     use_gpu: bool,
-) -> LoadingPlan {
+) -> u32 {
     if !use_gpu {
-        return LoadingPlan {
-            gpu_layers: 0,
-            warnings: vec![],
-        };
+        return 0;
     }
 
     let Some(info) = read_gguf_model_info(model_path) else {
-        return LoadingPlan {
-            gpu_layers: u32::MAX,
-            warnings: vec![format!(
-                "Could not parse GGUF metadata from {}. Falling back to full GPU offload.",
-                model_path.display()
-            )],
-        };
+        warn!(
+            "Could not parse GGUF metadata from {}. Falling back to full GPU offload.",
+            model_path.display()
+        );
+        return u32::MAX;
     };
 
     let Some(gpu) = select_best_gpu() else {
-        return LoadingPlan {
-            gpu_layers: 0,
-            warnings: vec![],
-        };
+        return 0;
     };
 
     let gpu_free = device_free(&gpu);
@@ -248,67 +235,49 @@ pub(crate) fn plan_model_loading(
         .min(info.n_layers as u64) as u32;
     let min_useful_layers = (info.n_layers as f64 * 0.1).ceil() as u32;
 
-    let mut warnings = vec![];
-
     if gpu_layers_estimate < min_useful_layers {
         let available_gb = gpu_free as f64 / 1e9;
         let model_gb = info.file_size as f64 / 1e9;
-        warnings.push(format!(
+        warn!(
             "Only {gpu_layers_estimate}/{} layers would fit in GPU VRAM \
              ({available_gb:.1} GB free, model is {model_gb:.1} GB). \
              Skipping GPU offload and running on CPU only.",
             info.n_layers
-        ));
-        return LoadingPlan {
-            gpu_layers: 0,
-            warnings,
-        };
+        );
+        return 0;
     }
 
     if gpu_layers_estimate < info.n_layers {
         let available_gb = gpu_free as f64 / 1e9;
-        warnings.push(format!(
+        warn!(
             "Model does not fully fit in GPU VRAM ({available_gb:.1} GB free). \
              Offloading {gpu_layers_estimate}/{} layers to GPU; \
              remaining layers will run on CPU.",
             info.n_layers
-        ));
+        );
     }
 
-    LoadingPlan {
-        gpu_layers: gpu_layers_estimate,
-        warnings,
-    }
+    gpu_layers_estimate
 }
 
 // --- Context planning ---
 
-pub struct ContextPlan {
-    pub n_ctx: u32,
-    pub n_ubatch: u32,
-    pub warnings: Vec<String>,
-}
-
-/// Plan context parameters and validate memory for the requested context size.
-/// Computes n_ubatch, checks both CPU and GPU memory,
-/// and returns warnings (e.g. multimodal context too small).
+/// Check the KV cache of `n_ctx` tokens fits in memory, and return `n_ubatch`.
 pub(crate) fn plan_context(
     n_ctx: u32,
     has_projection_model: bool,
     arch: ModelArchitecture,
-) -> Result<ContextPlan, MemoryError> {
+) -> Result<u32, MemoryError> {
     let n_ubatch = if has_projection_model {
         n_ctx.min(2048)
     } else {
         n_ctx.min(512)
     };
 
-    let mut warnings = vec![];
     if has_projection_model && n_ctx < 2048 {
-        warnings.push(
+        warn!(
             "Context size is less than 2048, which is the default minimum for ingesting images. \
              This can cause issues."
-                .to_string(),
         );
     }
 
@@ -335,11 +304,7 @@ pub(crate) fn plan_context(
         });
     }
 
-    Ok(ContextPlan {
-        n_ctx,
-        n_ubatch,
-        warnings,
-    })
+    Ok(n_ubatch)
 }
 
 #[cfg(test)]
