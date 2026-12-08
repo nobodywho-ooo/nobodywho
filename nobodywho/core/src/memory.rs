@@ -104,7 +104,7 @@ pub(crate) fn select_best_gpu() -> Option<llama_cpp_2::LlamaBackendDevice> {
     select_gpu_from(backend_devices())
 }
 
-fn usable_gpus(
+pub(crate) fn usable_gpus(
     devices: Vec<llama_cpp_2::LlamaBackendDevice>,
 ) -> impl Iterator<Item = llama_cpp_2::LlamaBackendDevice> {
     devices

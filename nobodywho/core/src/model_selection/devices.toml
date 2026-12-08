@@ -1,0 +1,198 @@
+# Device side of automatic model selection: decode speed per backend, memory bandwidth per chip,
+# and the budget rules. Hand-written; every number says where it comes from. The measurements
+# are in the model-hardware-fit repository (findings/, data/bench/).
+#
+# Decode time per token = bytes read / (eta * bandwidth) + fixed_ms. Bytes read = the candidate's
+# read_gb / speed_factor (candidates.toml). A candidate passes the speed check on the
+# conservative value, predicted / margin; margin is about the worst error we saw on a model
+# left out of the fit.
+
+[backend.metal]          # Mac mini M4 Pro, 5 models 1.7-9B, fitted 2026-11-23
+eta = 0.71
+fixed_ms = 1.87
+margin = 1.2             # leave-one-model-out: worst 17%
+
+[backend.discrete_gpu]   # RTX 5070 Laptop (Vulkan), 6 dense models 0.6-9B, fitted 2026-12-08
+# On the laptop's default "balanced" platform profile the GPU sits at its ~50 W software power
+# cap while decoding. On 2026-11-20 (profile not recorded) the same GPU reached eta 0.83 and
+# 1.8 ms. We use the slower value: it's what most users run.
+eta = 0.51
+fixed_ms = 2.17
+margin = 1.2             # leave-one-model-out: mean 8%, worst 20%
+
+[backend.integrated_gpu] # Radeon 860M (Vulkan RADV), 6 dense models 0.6-9B, fitted 2026-12-08
+eta = 0.32
+fixed_ms = 3.0
+margin = 1.15            # leave-one-model-out: mean 6%, worst 12%
+
+[backend.cpu]            # Ryzen AI 7 350, AVX2, 5 dense models, fitted 2026-11-20
+eta = 0.24
+fixed_ms = 0.0
+margin = 1.3             # leave-one-model-out: mean 14%, worst 46% (Qwen3.5 9B, too optimistic)
+eta_experts = 0.16       # MoE experts kept in RAM next to a discrete GPU (Qwen3.6-35B-A3B)
+
+[split]                  # a model split between VRAM and RAM (2026-11-20)
+margin = 1.3             # layer splits predicted within 25%
+expert_layer_ms = 0.25   # per layer whose experts are in RAM: Qwen3.6-35B-A3B 0.31, Gemma 4 26B-A4B ~0.15
+
+[budget]
+# Capacity = total RAM - the OS baseline below. Then minus the reserve: memory left free for other
+# apps (the developer's reserve_bytes, or this default for a light browser on desktops).
+desktop_reserve_gib = 1.5     # working guess, to measure in A3
+vram_margin_gib = 0.5         # left free on a discrete GPU: compositor, driver
+tie_points = 3.0              # quality within this many points counts as a tie; the fastest wins
+# OS baselines in GiB, by total RAM up to the given GiB. GUESSED until A3 measures them.
+macos_baseline = [[8, 3.5], [16, 4.0], [24, 4.5], [1e9, 5.0]]
+other_baseline = [[8, 3.5], [1e9, 4.5]]
+
+# Memory bandwidth in GB/s. `match` is a substring of the device's name as llama.cpp reports
+# it: the Metal or discrete GPU's name, else the CPU's (its RAM serves the CPU and an
+# integrated GPU). The longest match wins. "measured" means a chip we fitted on; the rest are
+# vendor specifications (research/laptops.md where it has them), not checked by us.
+[[chip]]
+match = "Apple M1"
+gbs = 68
+[[chip]]
+match = "Apple M1 Pro"
+gbs = 200
+[[chip]]
+match = "Apple M1 Max"
+gbs = 400
+[[chip]]
+match = "Apple M1 Ultra"
+gbs = 800
+[[chip]]
+match = "Apple M2"
+gbs = 100
+[[chip]]
+match = "Apple M2 Pro"
+gbs = 200
+[[chip]]
+match = "Apple M2 Max"
+gbs = 400
+[[chip]]
+match = "Apple M2 Ultra"
+gbs = 800
+[[chip]]
+match = "Apple M3"
+gbs = 100
+[[chip]]
+match = "Apple M3 Pro"
+gbs = 150
+[[chip]]
+match = "Apple M3 Max"
+gbs = 300    # the lower bin; the top bin has 400
+[[chip]]
+match = "Apple M4"
+gbs = 120
+[[chip]]
+match = "Apple M4 Pro"
+gbs = 273    # measured: Mac mini, 2026-11-23
+[[chip]]
+match = "Apple M4 Max"
+gbs = 410    # the lower bin; the top bin has 546
+[[chip]]
+match = "Apple M5"
+gbs = 153
+[[chip]]
+match = "Apple M5 Pro"
+gbs = 307
+[[chip]]
+match = "Apple A18 Pro"
+gbs = 60     # MacBook Neo
+[[chip]]
+match = "RTX 3050 Laptop"
+gbs = 192
+[[chip]]
+match = "RTX 3060 Laptop"
+gbs = 336
+[[chip]]
+match = "RTX 3070 Laptop"
+gbs = 448
+[[chip]]
+match = "RTX 4050 Laptop"
+gbs = 192
+[[chip]]
+match = "RTX 4060 Laptop"
+gbs = 256
+[[chip]]
+match = "RTX 4070 Laptop"
+gbs = 256
+[[chip]]
+match = "RTX 4080 Laptop"
+gbs = 432
+[[chip]]
+match = "RTX 4090 Laptop"
+gbs = 576
+[[chip]]
+match = "RTX 5060 Laptop"
+gbs = 384
+[[chip]]
+match = "RTX 5070 Laptop"
+gbs = 384    # measured: Jonathan's laptop, 2026-11-20
+[[chip]]
+match = "RTX 5070 Ti Laptop"
+gbs = 448
+[[chip]]
+match = "RTX 3060"
+gbs = 360
+[[chip]]
+match = "RTX 3090"
+gbs = 936
+[[chip]]
+match = "RTX 4060"
+gbs = 272
+[[chip]]
+match = "RTX 4060 Ti"
+gbs = 288
+[[chip]]
+match = "RTX 4070"
+gbs = 504
+[[chip]]
+match = "RTX 4080"
+gbs = 717
+[[chip]]
+match = "RTX 4090"
+gbs = 1008
+[[chip]]
+match = "RTX 5070"
+gbs = 672
+[[chip]]
+match = "RTX 5080"
+gbs = 960
+[[chip]]
+match = "RTX 5090"
+gbs = 1792
+[[chip]]
+match = "Ryzen AI 5 340"
+gbs = 120    # Strix/Krackan Point, LPDDR5X-7500
+[[chip]]
+match = "Ryzen AI 7 350"
+gbs = 120    # measured: Jonathan's laptop (CPU and Radeon 860M), 2026-11-20 and 2026-12-08
+[[chip]]
+match = "Ryzen AI 9 365"
+gbs = 120
+[[chip]]
+match = "Ryzen AI 9 HX 370"
+gbs = 120
+[[chip]]
+match = "Ryzen AI 9 HX 375"
+gbs = 120
+[[chip]]
+match = "Ultra 5 226V"
+gbs = 136    # Lunar Lake, LPDDR5X-8533 on package
+[[chip]]
+match = "Ultra 7 256V"
+gbs = 136
+[[chip]]
+match = "Ultra 7 258V"
+gbs = 136
+[[chip]]
+match = "Ultra 9 288V"
+gbs = 136
+
+# No match: a conservative guess, and the selection says the speed is a guess.
+[unknown]
+apple_gbs = 100          # the slowest current Mac except the 8 GB Neo
+discrete_gpu_gbs = 192   # RTX 4050 Laptop class
+ram_gbs = 60             # dual-channel DDR4-3200 is 51, DDR5-5600 90

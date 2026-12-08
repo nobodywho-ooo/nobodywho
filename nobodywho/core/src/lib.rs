@@ -11,7 +11,7 @@ pub mod inference;
 mod join_on_drop;
 pub mod llm;
 pub mod memory;
-mod model_selection;
+pub mod model_selection;
 pub mod onnx;
 pub mod output_format;
 mod response_parser;
