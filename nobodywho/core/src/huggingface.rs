@@ -361,11 +361,11 @@ impl ModelCache {
             progress(downloaded, content_length);
             check_download_cancellation(cancellation)?;
 
-            if let Some(pct) = (downloaded * 100).checked_div(content_length) {
-                if pct >= last_logged_pct + 5 {
-                    info!("Download progress: {pct}% ({downloaded}/{content_length} bytes)");
-                    last_logged_pct = pct;
-                }
+            if let Some(pct) = (downloaded * 100).checked_div(content_length)
+                && pct >= last_logged_pct + 5
+            {
+                info!("Download progress: {pct}% ({downloaded}/{content_length} bytes)");
+                last_logged_pct = pct;
             }
         }
         if content_length > 0 && downloaded != content_length {

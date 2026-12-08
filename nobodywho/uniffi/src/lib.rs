@@ -1143,10 +1143,10 @@ impl RustTool {
 
     /// Resolve a pending tool call with the result string.
     pub fn resolve_pending_call(&self, call_id: String, result: String) {
-        if let Some(resolvers) = &self.resolvers {
-            if let Some(tx) = resolvers.lock().unwrap().remove(&call_id) {
-                let _ = tx.send(result);
-            }
+        if let Some(resolvers) = &self.resolvers
+            && let Some(tx) = resolvers.lock().unwrap().remove(&call_id)
+        {
+            let _ = tx.send(result);
         }
     }
 
