@@ -643,10 +643,13 @@ mod tests {
     fn phonemizes_typographic_punctuation_like_ascii() {
         // Sandbox-proof espeak data dir: the nix sandbox has no writable
         // $HOME/.cache, and first-use extraction needs somewhere to write.
-        std::env::set_var(
-            "NOBODYWHO_ESPEAK_DATA_DIR",
-            std::env::temp_dir().join("nobodywho-espeak-test"),
-        );
+        // SAFETY: Not really, but it's a test.
+        unsafe {
+            std::env::set_var(
+                "NOBODYWHO_ESPEAK_DATA_DIR",
+                std::env::temp_dir().join("nobodywho-espeak-test"),
+            )
+        };
         let p = Phonemizer::new(EspeakDialect::EnUs, "en-us").expect("init phonemizer");
 
         let ascii = phonemize_en_us(&p, "I don't like it, it's Bob's dog.");
@@ -725,10 +728,13 @@ mod tests {
             eprintln!("skipping: TEST_TTS_SOURCE is not set");
             return;
         };
-        std::env::set_var(
-            "NOBODYWHO_ESPEAK_DATA_DIR",
-            std::env::temp_dir().join("nobodywho-espeak-test"),
-        );
+        // SAFETY: Not really, but it's a test.
+        unsafe {
+            std::env::set_var(
+                "NOBODYWHO_ESPEAK_DATA_DIR",
+                std::env::temp_dir().join("nobodywho-espeak-test"),
+            )
+        };
         let tts = crate::text_to_speech::TextToSpeech::new(
             crate::text_to_speech::TextToSpeechConfig::from_source(&source, None).unwrap(),
         )
