@@ -216,12 +216,6 @@ struct Checkpoint {
     n_tokens: usize,
 }
 
-/// Only the recurrent part of the state and the SWA window, kept in device memory.
-/// Taking a new on-device snapshot invalidates the previous one, so there is at most one.
-const CHECKPOINT_FLAGS: LlamaStateSeqFlags = LlamaStateSeqFlags::from_bits(
-    LlamaStateSeqFlags::PARTIAL_ONLY.bits() | LlamaStateSeqFlags::ON_DEVICE.bits(),
-);
-
 #[derive(Debug)]
 pub(crate) struct BatchCapacity {
     pub(crate) tokens: usize,
@@ -468,8 +462,24 @@ impl<'a> InferenceEngine<'a> {
     /// Snapshot the recurrent state at the current end of the KV cache.
     #[tracing::instrument(level = "trace", skip(self))]
     fn save_checkpoint(&mut self) {
+        // llama.cpp aborts when it can't allocate an on-device snapshot, so take it in
+        // host memory when the GPU has no room for it.
+        let bytes = self
+            .ctx
+            .state_seq_get_size_ext(0, LlamaStateSeqFlags::PARTIAL_ONLY);
+        let flags = if memory::gpu_has_room(bytes as u64) {
+            LlamaStateSeqFlags::from_bits(
+                LlamaStateSeqFlags::PARTIAL_ONLY.bits() | LlamaStateSeqFlags::ON_DEVICE.bits(),
+            )
+        } else {
+            debug!(
+                bytes,
+                "No room on the GPU for a checkpoint; keeping it in host memory"
+            );
+            LlamaStateSeqFlags::PARTIAL_ONLY
+        };
         // A failed snapshot already invalidated the previous on-device one.
-        self.checkpoint = self.snapshot(CHECKPOINT_FLAGS);
+        self.checkpoint = self.snapshot(flags);
     }
 
     /// Snapshot the recurrent state at the current end of the KV cache, as the prefix checkpoint.
