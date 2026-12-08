@@ -1,4 +1,5 @@
 [workspace]
+resolver = "3"
 members = [
     "core",
     "server",
@@ -22,9 +23,6 @@ default-members = [
     "grammar/gbnf-macro",
     "uniffi",
 ]
-
-# edition = "2021" implies resolver = "2".
-resolver = "2"
 
 # Keeps build-dependency units identical across `cargo build` and `cargo check`
 # so llama-cpp-sys-2 is only built once.
