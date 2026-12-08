@@ -22,7 +22,7 @@ pub(crate) struct Memory {
 pub(crate) struct SystemMemory {
     /// Host RAM, which integrated GPUs and Apple silicon share.
     pub ram: Memory,
-    /// The discrete GPU with the most free VRAM. llama.cpp also uses any others, so we undercount.
+    /// The VRAM of all discrete GPUs, which llama.cpp splits the layers across by free memory.
     pub vram: Option<Memory>,
 }
 
@@ -168,7 +168,7 @@ pub(crate) fn detect_memory(use_gpu: bool) -> Result<SystemMemory, MemoryDetecti
     })
 }
 
-/// The VRAM of the discrete GPU with the most free, or `None` if device memory is host memory.
+/// The VRAM of all discrete GPUs, or `None` if device memory is host memory.
 fn detect_vram(use_gpu: bool) -> Option<Memory> {
     // Integrated GPUs share RAM, and so does Apple silicon's Metal device, which reports `Gpu`.
     let apple_silicon = cfg!(all(target_vendor = "apple", target_arch = "aarch64"));
@@ -177,14 +177,17 @@ fn detect_vram(use_gpu: bool) -> Option<Memory> {
     }
     usable_gpus(backend_devices())
         .filter(|d| matches!(d.device_type, llama_cpp_2::LlamaBackendDeviceType::Gpu))
-        .max_by_key(device_free)
         .map(|gpu| Memory {
             free: device_free(&gpu),
             total: gpu.memory_total as u64,
         })
+        .reduce(|a, b| Memory {
+            free: a.free + b.free,
+            total: a.total + b.total,
+        })
 }
 
-/// Whether a discrete GPU has `bytes` free. Without one, device memory is host memory.
+/// Whether the discrete GPUs have `bytes` free. Without one, device memory is host memory.
 pub(crate) fn gpu_has_room(bytes: u64) -> bool {
     detect_vram(true).is_none_or(|vram| vram.free >= bytes)
 }
