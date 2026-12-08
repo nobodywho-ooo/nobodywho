@@ -20,42 +20,32 @@ pub struct LoadingPlan {
     pub warnings: Vec<String>,
 }
 
-/// Where model weights and the KV cache can live.
+/// Free and total bytes of one memory pool.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Memory {
-    /// One pool: CPU only (or GPU disabled), Apple silicon, integrated GPUs.
-    Shared { free: u64, total: u64 },
-    /// Host RAM plus a discrete GPU's own VRAM.
-    Dedicated {
-        ram_free: u64,
-        ram_total: u64,
-        vram_free: u64,
-        vram_total: u64,
-    },
+pub(crate) struct Memory {
+    pub free: u64,
+    pub total: u64,
 }
 
-impl Memory {
-    fn free_and_total(self) -> (u64, u64) {
-        match self {
-            Memory::Shared { free, total } => (free, total),
-            Memory::Dedicated {
-                ram_free,
-                ram_total,
-                vram_free,
-                vram_total,
-            } => (ram_free + vram_free, ram_total + vram_total),
-        }
-    }
+/// Where model weights and the KV cache can live.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SystemMemory {
+    /// Host RAM, which integrated GPUs and Apple silicon share.
+    pub ram: Memory,
+    /// The discrete GPU with the most free VRAM. llama.cpp also uses any others, so we undercount.
+    pub vram: Option<Memory>,
+}
 
+impl SystemMemory {
     /// Free memory for model weights, which llama.cpp can split across RAM and VRAM.
     pub(crate) fn free(self) -> u64 {
-        self.free_and_total().0
+        self.ram.free + self.vram.map_or(0, |vram| vram.free)
     }
 
     /// Free memory, leaving a quarter of the total for the OS and other apps.
     pub(crate) fn usable(self) -> u64 {
-        let (free, total) = self.free_and_total();
-        free.min(total * 3 / 4)
+        let total = self.ram.total + self.vram.map_or(0, |vram| vram.total);
+        self.free().min(total * 3 / 4)
     }
 }
 
@@ -137,7 +127,7 @@ fn select_gpu_from(
     })
 }
 
-pub(crate) fn detect_memory(use_gpu: bool) -> Result<Memory, MemoryDetectionError> {
+pub(crate) fn detect_memory(use_gpu: bool) -> Result<SystemMemory, MemoryDetectionError> {
     let host = host_memory::available()?;
     // Integrated GPUs share RAM, and so does Apple silicon's Metal device, which reports `Gpu`.
     let apple_silicon = cfg!(all(target_vendor = "apple", target_arch = "aarch64"));
@@ -148,17 +138,15 @@ pub(crate) fn detect_memory(use_gpu: bool) -> Result<Memory, MemoryDetectionErro
     } else {
         None
     };
-    Ok(match vram {
-        None => Memory::Shared {
+    Ok(SystemMemory {
+        ram: Memory {
             free: host.available_bytes,
             total: host.total_bytes,
         },
-        Some(gpu) => Memory::Dedicated {
-            ram_free: host.available_bytes,
-            ram_total: host.total_bytes,
-            vram_free: device_free(&gpu),
-            vram_total: gpu.memory_total as u64,
-        },
+        vram: vram.map(|gpu| Memory {
+            free: device_free(&gpu),
+            total: gpu.memory_total as u64,
+        }),
     })
 }
 
@@ -178,7 +166,7 @@ fn read_gguf_model_info(path: &Path) -> Option<GgufModelInfo> {
     // which can degrade performance by 3-30x depending on model size.
     let block_count = find_u32(".block_count")?;
     Some(GgufModelInfo {
-        n_layers: block_count.checked_add(1)?,
+        n_layers: block_count + 1,
         file_size,
     })
 }
@@ -241,7 +229,10 @@ pub(crate) fn plan_model_loading(
     }
 
     // Only zero if `block_count` is corrupt; offload everything and let llama.cpp complain.
-    let per_layer = info.file_size / info.n_layers as u64;
+    let per_layer = info
+        .file_size
+        .checked_div(info.n_layers as u64)
+        .unwrap_or(0);
     let gpu_layers_estimate = available
         .checked_div(per_layer)
         .unwrap_or(u64::MAX)
@@ -348,31 +339,43 @@ mod tests {
 
     const GIB: u64 = 1024 * 1024 * 1024;
 
-    fn shared(free: u64, total: u64) -> Memory {
-        Memory::Shared { free, total }
-    }
-
     #[test]
     fn reserves_a_quarter_of_total_memory() {
-        let memory = shared(15 * GIB, 16 * GIB);
+        let memory = SystemMemory {
+            ram: Memory {
+                free: 15 * GIB,
+                total: 16 * GIB,
+            },
+            vram: None,
+        };
         assert_eq!(memory.free(), 15 * GIB);
         assert_eq!(memory.usable(), 12 * GIB);
     }
 
     #[test]
     fn uses_constrained_available_host_memory() {
-        let memory = shared(3 * GIB, 16 * GIB);
+        let memory = SystemMemory {
+            ram: Memory {
+                free: 3 * GIB,
+                total: 16 * GIB,
+            },
+            vram: None,
+        };
         assert_eq!(memory.free(), 3 * GIB);
         assert_eq!(memory.usable(), 3 * GIB);
     }
 
     #[test]
     fn adds_discrete_gpu_memory() {
-        let memory = Memory::Dedicated {
-            ram_free: 6 * GIB,
-            ram_total: 8 * GIB,
-            vram_free: 7 * GIB,
-            vram_total: 8 * GIB,
+        let memory = SystemMemory {
+            ram: Memory {
+                free: 6 * GIB,
+                total: 8 * GIB,
+            },
+            vram: Some(Memory {
+                free: 7 * GIB,
+                total: 8 * GIB,
+            }),
         };
         assert_eq!(memory.free(), 13 * GIB);
         assert_eq!(memory.usable(), 12 * GIB);
