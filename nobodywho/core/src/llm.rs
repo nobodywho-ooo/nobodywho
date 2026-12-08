@@ -192,12 +192,8 @@ pub fn get_model_cancellable(
         None => None,
     };
 
-    let loading_plan =
+    let gpu_layers =
         memory::plan_model_loading(&real_model_path, real_mmproj_path.as_deref(), use_gpu);
-    let gpu_layers = loading_plan.gpu_layers;
-    for warning in &loading_plan.warnings {
-        warn!("{}", warning);
-    }
 
     info!(use_gpu = use_gpu, gpu_layers = gpu_layers, "Loading model");
 
