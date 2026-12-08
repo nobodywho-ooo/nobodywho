@@ -9484,7 +9484,7 @@ rec {
       "make_stubs" = rec {
         crateName = "make_stubs";
         version = "0.1.0";
-        edition = "2021";
+        edition = "2024";
         crateBin = [
           {
             name = "make_stubs";
@@ -10691,7 +10691,7 @@ rec {
       "nobodywho" = rec {
         crateName = "nobodywho";
         version = "2.4.0";
-        edition = "2021";
+        edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./core; };
         dependencies = [
           {
@@ -10980,7 +10980,7 @@ rec {
       "nobodywho-flutter" = rec {
         crateName = "nobodywho-flutter";
         version = "6.0.0";
-        edition = "2021";
+        edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flutter/rust; };
         libName = "nobodywho_flutter";type = [ "cdylib" ];
         dependencies = [
@@ -11096,7 +11096,7 @@ rec {
       "nobodywho-python" = rec {
         crateName = "nobodywho-python";
         version = "5.0.0";
-        edition = "2021";
+        edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./python; };
         libName = "nobodywho_python";type = [ "cdylib" ];
         dependencies = [
@@ -11173,7 +11173,7 @@ rec {
       "nobodywho-server" = rec {
         crateName = "nobodywho-server";
         version = "0.1.0";
-        edition = "2021";
+        edition = "2024";
         crateBin = [
           {
             name = "nobodywho-server";
@@ -11234,7 +11234,7 @@ rec {
       "nobodywho-uniffi" = rec {
         crateName = "nobodywho-uniffi";
         version = "0.7.0";
-        edition = "2021";
+        edition = "2024";
         crateBin = [
           {
             name = "uniffi-bindgen";
