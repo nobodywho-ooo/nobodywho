@@ -150,6 +150,13 @@ pub(crate) fn detect_memory(use_gpu: bool) -> Result<SystemMemory, MemoryDetecti
     })
 }
 
+/// Whether a discrete GPU has `bytes` free. Without one, device memory is host memory.
+pub(crate) fn gpu_has_room(bytes: u64) -> bool {
+    detect_memory(true).map_or(true, |memory| {
+        memory.vram.is_none_or(|vram| vram.free >= bytes)
+    })
+}
+
 fn read_gguf_model_info(path: &Path) -> Option<GgufModelInfo> {
     let ctx = llama_cpp_2::gguf::GgufContext::from_file(path)?;
     let file_size = std::fs::metadata(path).ok()?.len();
