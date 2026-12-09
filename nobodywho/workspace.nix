@@ -176,10 +176,11 @@ let
             llama-cpp-sys-2 = attrs: {
               env.LIBCLANG_PATH = "${pkgs.libclang.lib}/lib/libclang.so";
 
-              # Architecture-specific CPU feature flags
+              # Match CI's x86-64-v3 baseline (build.rs maps these tokens to GGML_* flags;
+              # the old "avx512" token wasn't matched and avx2/f16c/bmi2 were missing).
               # For ARM64: use defaults for compatibility with weaker devices (Raspberry Pi, etc.)
               env.CARGO_CFG_TARGET_FEATURE =
-                if pkgs.stdenv.hostPlatform.isx86_64 then "sse4.2,fma,avx,avx512" else "";
+                if pkgs.stdenv.hostPlatform.isx86_64 then "sse4.2,avx,avx2,fma,f16c,bmi2" else "";
 
               nativeBuildInputs = [
                 llvmPackages.bintools
