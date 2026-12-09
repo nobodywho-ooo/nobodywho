@@ -747,7 +747,7 @@ impl<'a> InferenceEngine<'a> {
 
         self.n_past += tokens.len() as i32;
 
-        debug!("Completed read tokens operation, n_past: {}", self.n_past);
+        debug!(n_past = self.n_past, "Completed read tokens operation");
 
         Ok(self)
     }

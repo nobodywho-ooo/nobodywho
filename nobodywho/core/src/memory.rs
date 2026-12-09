@@ -194,8 +194,8 @@ pub(crate) fn plan_model_loading(
 
     let Some(info) = read_gguf_model_info(model_path) else {
         warn!(
-            "Could not parse GGUF metadata from {}. Falling back to full GPU offload.",
-            model_path.display()
+            ?model_path,
+            "Could not parse GGUF metadata. Falling back to full GPU offload."
         );
         return u32::MAX;
     };
@@ -215,11 +215,7 @@ pub(crate) fn plan_model_loading(
                 available = available.saturating_sub(mmproj_size);
             }
             Err(e) => {
-                warn!(
-                    "Could not read mmproj file size for {}: {}",
-                    mmproj.display(),
-                    e
-                );
+                warn!(?mmproj, error = %e, "Could not read mmproj file size");
             }
         }
     }
@@ -236,24 +232,23 @@ pub(crate) fn plan_model_loading(
     let min_useful_layers = (info.n_layers as f64 * 0.1).ceil() as u32;
 
     if gpu_layers_estimate < min_useful_layers {
-        let available_gb = gpu_free as f64 / 1e9;
-        let model_gb = info.file_size as f64 / 1e9;
         warn!(
-            "Only {gpu_layers_estimate}/{} layers would fit in GPU VRAM \
-             ({available_gb:.1} GB free, model is {model_gb:.1} GB). \
-             Skipping GPU offload and running on CPU only.",
-            info.n_layers
+            gpu_layers_estimate,
+            n_layers = info.n_layers,
+            gpu_free_gb = (gpu_free as f64 / 1e8).round() / 10.0,
+            model_gb = (info.file_size as f64 / 1e8).round() / 10.0,
+            "Too few layers would fit in GPU VRAM. Skipping GPU offload and running on CPU only."
         );
         return 0;
     }
 
     if gpu_layers_estimate < info.n_layers {
-        let available_gb = gpu_free as f64 / 1e9;
         warn!(
-            "Model does not fully fit in GPU VRAM ({available_gb:.1} GB free). \
-             Offloading {gpu_layers_estimate}/{} layers to GPU; \
-             remaining layers will run on CPU.",
-            info.n_layers
+            gpu_layers_estimate,
+            n_layers = info.n_layers,
+            gpu_free_gb = (gpu_free as f64 / 1e8).round() / 10.0,
+            "Model does not fully fit in GPU VRAM. Offloading some layers to GPU; \
+             remaining layers will run on CPU."
         );
     }
 
@@ -276,6 +271,7 @@ pub(crate) fn plan_context(
 
     if has_projection_model && n_ctx < 2048 {
         warn!(
+            n_ctx,
             "Context size is less than 2048, which is the default minimum for ingesting images. \
              This can cause issues."
         );
