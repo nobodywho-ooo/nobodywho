@@ -468,9 +468,7 @@ impl<'a> InferenceEngine<'a> {
             .ctx
             .state_seq_get_size_ext(0, LlamaStateSeqFlags::PARTIAL_ONLY);
         let flags = if memory::gpu_has_room(bytes as u64) {
-            LlamaStateSeqFlags::from_bits(
-                LlamaStateSeqFlags::PARTIAL_ONLY.bits() | LlamaStateSeqFlags::ON_DEVICE.bits(),
-            )
+            LlamaStateSeqFlags::PARTIAL_ONLY | LlamaStateSeqFlags::ON_DEVICE
         } else {
             debug!(
                 bytes,
