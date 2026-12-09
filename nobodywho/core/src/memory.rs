@@ -1,12 +1,22 @@
 use crate::errors::{MemoryDetectionError, MemoryError};
 use crate::host_memory::{self, HostMemory};
-use std::ffi::CStr;
+use std::ffi::{CStr, CString};
 use std::path::Path;
 use tracing::warn;
 
 /// Matches the tensors holding the experts of a mixture-of-experts model.
 /// This is llama.cpp's `LLM_FFN_EXPS_REGEX`, which its `--cpu-moe` uses.
 pub(crate) const EXPERT_TENSORS: &CStr = c"\\.ffn_(up|down|gate|gate_up)_(ch|)exps";
+const EXPERT_TENSORS_STR: &str = r"\.ffn_(up|down|gate|gate_up)_(ch|)exps";
+
+/// Tensors that llama.cpp always keeps on the CPU (lazy-read / lookup tables),
+/// so they must not be counted against GPU VRAM when planning offload.
+/// Example: Qwen4-35B-A3B's 13.1 GiB `per_layer_token_embd.weight` n-gram table.
+const CPU_ONLY_TENSOR_PREFIX: &str = "per_layer_token_embd";
+
+/// VRAM headroom reserved for KV cache, recurrent state, and compute buffers when
+/// packing partial MoE expert layers into the remaining VRAM of a GPU.
+const PARTIAL_EXPERT_VRAM_HEADROOM: u64 = 1024 * 1024 * 1024;
 
 /// Free VRAM needed for a 2048-token ubatch when the experts are in host memory. Measured
 /// on Gemma 4 26B-A4B: the compute buffer is 2.7 GiB at 2048 tokens and 0.5 GiB at 512.
@@ -15,8 +25,27 @@ const HOST_EXPERTS_BIG_UBATCH_VRAM: u64 = 4 * 1024 * 1024 * 1024;
 pub(crate) struct GgufModelInfo {
     pub n_layers: u32,
     pub file_size: u64,
-    /// Size of the tensors matching `EXPERT_TENSORS`, zero if there are none.
-    pub expert_bytes: u64,
+    /// Size of tensors llama.cpp always keeps on CPU (e.g. `per_layer_token_embd`).
+    pub cpu_only_bytes: u64,
+    /// Per-block routed expert tensor sizes (`blk.<i>.ffn_*_exps`), indexed by block.
+    /// Empty or all-zero for dense models.
+    pub expert_layer_bytes: Vec<u64>,
+}
+
+impl GgufModelInfo {
+    /// Bytes that would land in GPU VRAM under full offload (excluding CPU-only tables).
+    pub(crate) fn offloadable_bytes(&self) -> u64 {
+        self.file_size.saturating_sub(self.cpu_only_bytes)
+    }
+
+    pub(crate) fn expert_bytes(&self) -> u64 {
+        self.expert_layer_bytes.iter().copied().sum()
+    }
+
+    /// Always-hot non-expert weights that stay on GPU under host-experts mode.
+    pub(crate) fn non_expert_bytes(&self) -> u64 {
+        self.offloadable_bytes().saturating_sub(self.expert_bytes())
+    }
 }
 
 pub(crate) struct ModelArchitecture {
@@ -28,9 +57,30 @@ pub(crate) struct ModelArchitecture {
 
 pub struct LoadingPlan {
     pub gpu_layers: u32,
-    /// Keep mixture-of-experts tensors in host memory (the rest goes to the GPU).
-    pub host_experts: bool,
+    /// Number of leading MoE blocks whose routed experts stay in host RAM
+    /// (mirrors llama.cpp's `--n-cpu-moe N`). Zero means all experts live on GPU
+    /// (or the model is dense).
+    pub cpu_moe_layers: u32,
     pub warnings: Vec<String>,
+}
+
+impl LoadingPlan {
+    /// True when at least one MoE layer keeps its routed experts in host memory.
+    pub(crate) fn host_experts(&self) -> bool {
+        self.cpu_moe_layers > 0
+    }
+
+    /// Buffer-type override regexes for `LlamaModelParams::add_cpu_buft_override`.
+    /// Matches `blk.0..cpu_moe_layers-1` explicitly so a bundled MTP block (e.g. `blk.40`)
+    /// is never accidentally pushed to the CPU.
+    pub(crate) fn cpu_moe_override_patterns(&self) -> Vec<CString> {
+        (0..self.cpu_moe_layers)
+            .map(|i| {
+                CString::new(format!(r"blk\.{i}{EXPERT_TENSORS_STR}"))
+                    .expect("static ASCII regex has no interior NUL")
+            })
+            .collect()
+    }
 }
 
 pub(crate) struct AvailableMemory {
@@ -194,28 +244,78 @@ fn read_gguf_model_info(path: &Path) -> Option<GgufModelInfo> {
     // which can degrade performance by 3-30x depending on model size.
     let block_count = find_u32(".block_count")?;
     let expert_tensors = regex::Regex::new(&EXPERT_TENSORS.to_string_lossy()).ok()?;
-    let expert_bytes = (0..ctx.n_tensors())
-        .filter_map(|i| Some((ctx.tensor_name(i)?, ctx.tensor_size(i)?)))
-        .filter(|(name, _)| expert_tensors.is_match(name))
-        .map(|(_, size)| size as u64)
-        .sum();
+    let (cpu_only_bytes, expert_layer_bytes) = (0..ctx.n_tensors())
+        .filter_map(|i| Some((ctx.tensor_name(i)?, ctx.tensor_size(i)? as u64)))
+        .fold(
+            (0u64, vec![0u64; block_count as usize]),
+            |(cpu_only, mut experts), (name, size)| {
+                if name.starts_with(CPU_ONLY_TENSOR_PREFIX) {
+                    (cpu_only.saturating_add(size), experts)
+                } else if expert_tensors.is_match(name) {
+                    if let Some(idx) = parse_block_index(name) {
+                        if let Some(slot) = experts.get_mut(idx) {
+                            *slot = slot.saturating_add(size);
+                        }
+                    }
+                    (cpu_only, experts)
+                } else {
+                    (cpu_only, experts)
+                }
+            },
+        );
     Some(GgufModelInfo {
         n_layers: block_count + 1,
         file_size,
-        expert_bytes,
+        cpu_only_bytes,
+        expert_layer_bytes,
     })
 }
 
-/// Whether everything but the experts of a mixture-of-experts model fits in `vram_bytes`.
-fn fits_with_host_experts(info: &GgufModelInfo, vram_bytes: u64) -> bool {
-    info.expert_bytes > 0 && info.file_size.saturating_sub(info.expert_bytes) <= vram_bytes
+fn parse_block_index(tensor_name: &str) -> Option<usize> {
+    tensor_name
+        .strip_prefix("blk.")?
+        .split('.')
+        .next()?
+        .parse()
+        .ok()
+}
+
+/// How many leading MoE blocks must keep their experts in host RAM so the always-hot
+/// weights plus as many upper expert layers as safely fit live in `vram_bytes`.
+/// Returns `None` if the model is not MoE or even the non-expert weights don't fit.
+fn plan_cpu_moe_layers(info: &GgufModelInfo, vram_bytes: u64) -> Option<u32> {
+    if info.expert_bytes() == 0 || info.non_expert_bytes() > vram_bytes {
+        return None;
+    }
+    let expert_budget = vram_bytes
+        .saturating_sub(info.non_expert_bytes())
+        .saturating_sub(PARTIAL_EXPERT_VRAM_HEADROOM);
+    // Pack upper layers (near output.weight) into spare VRAM first, matching llama.cpp's
+    // `--n-cpu-moe N` which keeps blocks 0..N on CPU.
+    let gpu_expert_layers = info
+        .expert_layer_bytes
+        .iter()
+        .rev()
+        .scan(0u64, |used, &layer_bytes| {
+            let next = used.saturating_add(layer_bytes);
+            (next <= expert_budget).then(|| {
+                *used = next;
+            })
+        })
+        .count();
+    Some(
+        info.expert_layer_bytes
+            .len()
+            .saturating_sub(gpu_expert_layers) as u32,
+    )
 }
 
 fn estimate_per_layer_bytes(info: &GgufModelInfo) -> u64 {
+    let offloadable = info.offloadable_bytes();
     if info.n_layers == 0 {
-        return info.file_size;
+        return offloadable;
     }
-    info.file_size / info.n_layers as u64
+    offloadable / info.n_layers as u64
 }
 
 fn estimate_kv_cache_bytes(arch: &ModelArchitecture, n_ctx: u32) -> u64 {
@@ -224,65 +324,26 @@ fn estimate_kv_cache_bytes(arch: &ModelArchitecture, n_ctx: u32) -> u64 {
     2 * arch.n_layers as u64 * n_ctx as u64 * arch.n_head_kv as u64 * head_dim * 2
 }
 
-/// Compute how many GPU layers to offload based on available VRAM.
-/// This function never fails: on any estimation error it falls back to current behavior.
-pub(crate) fn plan_model_loading(
-    model_path: &Path,
-    mmproj_path: Option<&Path>,
-    use_gpu: bool,
-) -> LoadingPlan {
-    if !use_gpu {
-        return LoadingPlan {
-            gpu_layers: 0,
-            host_experts: false,
-            warnings: vec![],
-        };
-    }
-
-    let Some(info) = read_gguf_model_info(model_path) else {
-        return LoadingPlan {
-            gpu_layers: u32::MAX,
-            host_experts: false,
-            warnings: vec![format!(
-                "Could not parse GGUF metadata from {}. Falling back to full GPU offload.",
-                model_path.display()
-            )],
-        };
-    };
-
-    let Some(gpu) = select_best_gpu() else {
-        return LoadingPlan {
-            gpu_layers: 0,
-            host_experts: false,
-            warnings: vec![],
-        };
-    };
-
-    let gpu_free = device_free(&gpu);
-    let mut available = gpu_free;
-
-    // Reserve space for projection model
-    if let Some(mmproj) = mmproj_path {
-        match std::fs::metadata(mmproj) {
-            Ok(meta) => {
-                let mmproj_size = meta.len();
-                available = available.saturating_sub(mmproj_size);
-            }
-            Err(e) => {
-                warn!(
-                    "Could not read mmproj file size for {}: {}",
-                    mmproj.display(),
-                    e
-                );
-            }
+fn file_size_or_warn(path: &Path, label: &str) -> u64 {
+    match std::fs::metadata(path) {
+        Ok(meta) => meta.len(),
+        Err(e) => {
+            warn!(
+                "Could not read {label} file size for {}: {}",
+                path.display(),
+                e
+            );
+            0
         }
     }
+}
 
-    let per_layer = estimate_per_layer_bytes(&info);
+fn plan_loading_for_vram(info: &GgufModelInfo, gpu_free: u64, available: u64) -> LoadingPlan {
+    let per_layer = estimate_per_layer_bytes(info);
     if per_layer == 0 {
         return LoadingPlan {
             gpu_layers: u32::MAX,
-            host_experts: false,
+            cpu_moe_layers: 0,
             warnings: vec![],
         };
     }
@@ -290,27 +351,31 @@ pub(crate) fn plan_model_loading(
     let gpu_layers_estimate = (available / per_layer).min(info.n_layers as u64) as u32;
     let min_useful_layers = (info.n_layers as f64 * 0.1).ceil() as u32;
 
-    // A mixture-of-experts model that doesn't fit: keep the experts in host memory and the
-    // rest on the GPU. Few experts run per token, so this beats offloading whole layers.
-    if gpu_layers_estimate < info.n_layers && fits_with_host_experts(&info, available) {
-        return LoadingPlan {
-            gpu_layers: u32::MAX,
-            host_experts: true,
-            warnings: vec![format!(
-                "Model does not fully fit in GPU VRAM ({:.1} GB free, model is {:.1} GB). \
-                 Keeping its experts ({:.1} GB) in host memory, the rest on the GPU.",
-                gpu_free as f64 / 1e9,
-                info.file_size as f64 / 1e9,
-                info.expert_bytes as f64 / 1e9
-            )],
-        };
+    // A mixture-of-experts model that doesn't fit: keep always-hot weights and as many
+    // upper expert layers as fit on GPU, and leave the rest of the experts in host RAM.
+    if gpu_layers_estimate < info.n_layers {
+        if let Some(cpu_moe_layers) = plan_cpu_moe_layers(info, available) {
+            let total_blocks = info.expert_layer_bytes.len();
+            let gpu_expert_layers = total_blocks.saturating_sub(cpu_moe_layers as usize);
+            return LoadingPlan {
+                gpu_layers: u32::MAX,
+                cpu_moe_layers,
+                warnings: vec![format!(
+                    "Model does not fully fit in GPU VRAM ({:.1} GB free, offloadable weights {:.1} GB). \
+                     Keeping {cpu_moe_layers}/{total_blocks} MoE expert layers in host memory, \
+                     always-hot weights and {gpu_expert_layers}/{total_blocks} expert layers on GPU.",
+                    gpu_free as f64 / 1e9,
+                    info.offloadable_bytes() as f64 / 1e9,
+                )],
+            };
+        }
     }
 
     let mut warnings = vec![];
 
     if gpu_layers_estimate < min_useful_layers {
         let available_gb = gpu_free as f64 / 1e9;
-        let model_gb = info.file_size as f64 / 1e9;
+        let model_gb = info.offloadable_bytes() as f64 / 1e9;
         warnings.push(format!(
             "Only {gpu_layers_estimate}/{} layers would fit in GPU VRAM \
              ({available_gb:.1} GB free, model is {model_gb:.1} GB). \
@@ -319,7 +384,7 @@ pub(crate) fn plan_model_loading(
         ));
         return LoadingPlan {
             gpu_layers: 0,
-            host_experts: false,
+            cpu_moe_layers: 0,
             warnings,
         };
     }
@@ -336,9 +401,54 @@ pub(crate) fn plan_model_loading(
 
     LoadingPlan {
         gpu_layers: gpu_layers_estimate,
-        host_experts: false,
+        cpu_moe_layers: 0,
         warnings,
     }
+}
+
+/// Compute how many GPU layers to offload based on available VRAM.
+/// This function never fails: on any estimation error it falls back to current behavior.
+pub(crate) fn plan_model_loading(
+    model_path: &Path,
+    mmproj_path: Option<&Path>,
+    draft_path: Option<&Path>,
+    use_gpu: bool,
+) -> LoadingPlan {
+    if !use_gpu {
+        return LoadingPlan {
+            gpu_layers: 0,
+            cpu_moe_layers: 0,
+            warnings: vec![],
+        };
+    }
+
+    let Some(info) = read_gguf_model_info(model_path) else {
+        return LoadingPlan {
+            gpu_layers: u32::MAX,
+            cpu_moe_layers: 0,
+            warnings: vec![format!(
+                "Could not parse GGUF metadata from {}. Falling back to full GPU offload.",
+                model_path.display()
+            )],
+        };
+    };
+
+    let Some(gpu) = select_best_gpu() else {
+        return LoadingPlan {
+            gpu_layers: 0,
+            cpu_moe_layers: 0,
+            warnings: vec![],
+        };
+    };
+
+    let gpu_free = device_free(&gpu);
+    let reserved_mmproj = mmproj_path.map_or(0, |p| file_size_or_warn(p, "mmproj"));
+    let reserved_draft = draft_path.map_or(0, |p| file_size_or_warn(p, "draft"));
+    let available = gpu_free
+        .saturating_sub(reserved_mmproj)
+        .saturating_sub(reserved_draft);
+
+    plan_loading_for_vram(&info, gpu_free, available)
 }
 
 // --- Context planning ---
@@ -453,14 +563,63 @@ mod tests {
 
     #[test]
     fn keeps_experts_in_host_memory_only_if_the_rest_fits() {
-        let info = |expert_bytes| GgufModelInfo {
+        let info = |per_layer_expert| GgufModelInfo {
             n_layers: 31,
             file_size: 14 * GIB,
-            expert_bytes,
+            cpu_only_bytes: 0,
+            expert_layer_bytes: vec![per_layer_expert; 30],
         };
-        assert!(fits_with_host_experts(&info(12 * GIB), 2 * GIB));
-        assert!(!fits_with_host_experts(&info(12 * GIB), GIB));
-        assert!(!fits_with_host_experts(&info(0), 16 * GIB));
+        assert_eq!(
+            plan_cpu_moe_layers(&info(400 * 1024 * 1024), 2 * GIB + 300 * 1024 * 1024),
+            Some(30)
+        );
+        assert_eq!(plan_cpu_moe_layers(&info(400 * 1024 * 1024), GIB), None);
+        assert_eq!(plan_cpu_moe_layers(&info(0), 16 * GIB), None);
+    }
+
+    #[test]
+    fn excludes_cpu_only_ple_table_and_packs_partial_experts_on_qwen4() {
+        // Mirrors Qwen4-35B-A3B-Q4_K_M on an 8 GiB RX 7700S:
+        // 33.525 GiB total = 13.113 GiB PLE (CPU-only) + 18.164 GiB routed experts (40 x 465 MiB) + 2.247 GiB hot.
+        let mib = 1024 * 1024;
+        let info = GgufModelInfo {
+            n_layers: 41,
+            file_size: 34_330 * mib,
+            cpu_only_bytes: 13_428 * mib,
+            expert_layer_bytes: vec![465 * mib; 40],
+        };
+        let vram = 8_149 * mib;
+        let plan = plan_loading_for_vram(&info, vram, vram);
+        assert_eq!(plan.gpu_layers, u32::MAX);
+        assert!(plan.host_experts());
+        // 8149 - 2302 (hot) - 1024 (headroom) = 4823 MiB -> 10 expert layers fit on GPU, 30 on CPU.
+        assert_eq!(plan.cpu_moe_layers, 30);
+        let patterns = plan.cpu_moe_override_patterns();
+        assert_eq!(patterns.len(), 30);
+        assert_eq!(
+            patterns[0].to_str().unwrap(),
+            r"blk\.0\.ffn_(up|down|gate|gate_up)_(ch|)exps"
+        );
+        assert_eq!(
+            patterns[29].to_str().unwrap(),
+            r"blk\.29\.ffn_(up|down|gate|gate_up)_(ch|)exps"
+        );
+    }
+
+    #[test]
+    fn full_offload_when_non_ple_model_fits_in_vram() {
+        let mib = 1024 * 1024;
+        let info = GgufModelInfo {
+            n_layers: 41,
+            file_size: 34_330 * mib,
+            cpu_only_bytes: 13_428 * mib,
+            expert_layer_bytes: vec![465 * mib; 40],
+        };
+        let vram = 24 * GIB;
+        let plan = plan_loading_for_vram(&info, vram, vram);
+        assert_eq!(plan.gpu_layers, 41);
+        assert_eq!(plan.cpu_moe_layers, 0);
+        assert!(!plan.host_experts());
     }
 
     #[test]

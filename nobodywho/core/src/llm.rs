@@ -194,19 +194,28 @@ pub fn get_model_cancellable(
         None => None,
     };
 
-    let loading_plan =
-        memory::plan_model_loading(&real_model_path, real_mmproj_path.as_deref(), use_gpu);
+    // llama.cpp skips bundled MTP layers unless asked, so load them with the target instead of twice.
+    let mtp_bundled = real_draft_model_path
+        .as_deref()
+        .is_some_and(|p| same_file(p, &real_model_path));
+    let separate_draft = real_draft_model_path.as_deref().filter(|_| !mtp_bundled);
+    let loading_plan = memory::plan_model_loading(
+        &real_model_path,
+        real_mmproj_path.as_deref(),
+        separate_draft,
+        use_gpu,
+    );
     let gpu_layers = loading_plan.gpu_layers;
     for warning in &loading_plan.warnings {
         warn!("{}", warning);
     }
 
-    info!(use_gpu = use_gpu, gpu_layers = gpu_layers, "Loading model");
-
-    // llama.cpp skips bundled MTP layers unless asked, so load them with the target instead of twice.
-    let mtp_bundled = real_draft_model_path
-        .as_deref()
-        .is_some_and(|p| same_file(p, &real_model_path));
+    info!(
+        use_gpu = use_gpu,
+        gpu_layers = gpu_layers,
+        cpu_moe_layers = loading_plan.cpu_moe_layers,
+        "Loading model"
+    );
     let mut model_params = LlamaModelParams::default()
         .with_n_gpu_layers(gpu_layers)
         .with_load_mtp(mtp_bundled);
@@ -234,11 +243,11 @@ pub fn get_model_cancellable(
         })?;
     }
 
+    // Keep override strings alive past `model_params` (llama.cpp borrows the raw pointers).
+    let override_patterns = loading_plan.cpu_moe_override_patterns();
     let mut model_params = pin!(model_params);
-    if loading_plan.host_experts {
-        model_params
-            .as_mut()
-            .add_cpu_buft_override(memory::EXPERT_TENSORS);
+    for pattern in &override_patterns {
+        model_params.as_mut().add_cpu_buft_override(pattern);
     }
     let load_span = info_span!("model_load", path = %real_model_path.display());
     let _guard = load_span.enter();
@@ -306,7 +315,7 @@ pub fn get_model_cancellable(
         language_model,
         projection_model,
         draft_model,
-        host_experts: loading_plan.host_experts,
+        host_experts: loading_plan.host_experts(),
     })
 }
 
