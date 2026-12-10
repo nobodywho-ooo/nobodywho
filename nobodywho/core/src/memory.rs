@@ -193,11 +193,7 @@ pub(crate) const FIT_N_CTX: u32 = 4096;
 
 /// Microbatch size of a chat context; projection models need bigger ones for images.
 fn n_ubatch(has_projection_model: bool) -> u32 {
-    if has_projection_model {
-        2048
-    } else {
-        512
-    }
+    if has_projection_model { 2048 } else { 512 }
 }
 
 /// Memory left free on each GPU after the fit, for the compositor, other apps and
