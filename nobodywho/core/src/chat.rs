@@ -3814,6 +3814,8 @@ mod tests {
             ChatConfig {
                 system_prompt: Some("You are a helpful assistant.".into()),
                 n_ctx: 512, // Use a small context size to force shifting
+                // Keep the reply short so it doesn't ramble past the 512-token test window in `<think>`.
+                template_variables: [("enable_thinking".to_string(), false)].into(),
                 ..Default::default()
             },
         )?;
