@@ -16,7 +16,7 @@ Or add it to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/nobodywho-ooo/nobodywho-swift.git", from: "6.0.0")
+    .package(url: "https://github.com/nobodywho-ooo/nobodywho-swift.git", from: "7.0.0")
 ]
 ```
 
