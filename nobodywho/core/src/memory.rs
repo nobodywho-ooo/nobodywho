@@ -1,7 +1,9 @@
 use crate::errors::{MemoryDetectionError, MemoryError};
 use crate::host_memory;
+use llama_cpp_2::model::params::LlamaModelParams;
 use std::path::Path;
-use tracing::warn;
+use std::pin::Pin;
+use tracing::{debug, info, warn};
 
 pub(crate) struct GgufModelInfo {
     pub n_layers: u32,
@@ -181,6 +183,113 @@ fn estimate_kv_cache_bytes(arch: &ModelArchitecture, n_ctx: u32) -> u64 {
     2 * arch.n_layers as u64 * n_ctx as u64 * arch.n_head_kv as u64 * head_dim * 2
 }
 
+/// Context size the GPU offload is fitted for. A `Model` is loaded before any context
+/// exists, so we size for the default chat context (`ChatConfig::n_ctx`).
+pub(crate) const FIT_N_CTX: u32 = 4096;
+
+/// Microbatch size of a chat context; projection models need bigger ones for images.
+fn n_ubatch(has_projection_model: bool) -> u32 {
+    if has_projection_model {
+        2048
+    } else {
+        512
+    }
+}
+
+/// Memory left free on each GPU after the fit, for the compositor, other apps and
+/// driver allocations the dry run can't see.
+const FIT_MARGIN_BYTES: usize = 512 * 1024 * 1024;
+
+/// Fit GPU offload with llama.cpp's dry run, which counts the context and moves MoE experts to RAM
+/// before whole layers. Returns the fitted params and GPU layers, or `None` if fitting failed.
+pub(crate) fn fit_gpu_offload(
+    params: LlamaModelParams,
+    model_path: &Path,
+    mmproj_path: Option<&Path>,
+    draft_path: Option<&Path>,
+) -> Option<(Pin<Box<LlamaModelParams>>, u32)> {
+    let Some(path) = model_path
+        .to_str()
+        .and_then(|p| std::ffi::CString::new(p).ok())
+    else {
+        warn!(
+            ?model_path,
+            "Model path can't be passed to llama.cpp's fit; estimating layers instead"
+        );
+        return None;
+    };
+    let file_size = |kind: &str, path: &Path| match std::fs::metadata(path) {
+        Ok(meta) => meta.len() as usize,
+        Err(e) => {
+            warn!(kind, ?path, error = %e, "Could not read file size; fitting without it");
+            0
+        }
+    };
+    // The projection and draft models load after this one: the mmproj onto the first GPU,
+    // a separate draft model split across all of them.
+    let draft_bytes = draft_path.map_or(0, |path| file_size("MTP draft", path));
+    let mut margins = vec![FIT_MARGIN_BYTES + draft_bytes; llama_cpp_2::max_devices()];
+    margins[0] += mmproj_path.map_or(0, |path| file_size("mmproj", path));
+    // Mirror the context a default Chat creates (see `InferenceEngine::new`). Chats keep only
+    // the sliding window of SWA layers; llama.cpp ignores this for models without them.
+    let mut cparams = llama_cpp_2::context::params::LlamaContextParams::default()
+        .with_swa_full(false)
+        .with_n_ctx(std::num::NonZero::new(FIT_N_CTX))
+        .with_n_batch(FIT_N_CTX)
+        .with_n_ubatch(n_ubatch(mmproj_path.is_some()));
+    let mut params = Box::pin(params);
+    {
+        // The fit swaps llama.cpp's global logger and fills static tables, so run one at a time.
+        static FIT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _fit_guard = FIT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // FIXME(jonathan): pass the draft model and MTP context as the fit's extra model once llama-cpp-rs can.
+        // `ggml_log_level` is u32 on most targets but i32 on MSVC, so let the literal infer it.
+        let fitted = params.as_mut().fit_params(
+            &path,
+            &mut cparams,
+            &mut margins,
+            FIT_N_CTX,
+            4, // GGML_LOG_LEVEL_ERROR
+        );
+        if let Err(e) = fitted {
+            warn!(error = %e, "Could not fit GPU offload with llama.cpp's dry run; estimating layers instead");
+            return None;
+        }
+    }
+
+    // A model that fits as is keeps the default of -1, meaning all layers.
+    let n_layers = read_gguf_model_info(model_path).map(|info| info.n_layers);
+    let gpu_layers = u32::try_from(params.n_gpu_layers()).unwrap_or(u32::MAX);
+    let gpu_layers = n_layers.map_or(gpu_layers, |n_layers| gpu_layers.min(n_layers));
+    let cpu_overrides = params.tensor_buft_override_patterns();
+    info!(
+        gpu_layers,
+        n_layers,
+        cpu_overrides = cpu_overrides.len(),
+        n_ctx = FIT_N_CTX,
+        "Fitted GPU offload with llama.cpp's dry run"
+    );
+    debug!(?cpu_overrides, "Tensors the fit keeps in RAM");
+    if let Some(n_layers) = n_layers {
+        if gpu_layers < (n_layers as f64 * 0.1).ceil() as u32 {
+            warn!(
+                gpu_layers,
+                n_layers,
+                "Too few layers fit in GPU VRAM. This can be slower than running on CPU only."
+            );
+        } else if gpu_layers < n_layers || !cpu_overrides.is_empty() {
+            warn!(
+                gpu_layers,
+                n_layers,
+                cpu_overrides = cpu_overrides.len(),
+                "Model does not fully fit in GPU VRAM. Offloading some of it to GPU; \
+                 the rest will run on CPU."
+            );
+        }
+    }
+    Some((params, gpu_layers))
+}
+
 /// Compute how many GPU layers to offload based on available VRAM.
 /// This function never fails: on any estimation error it falls back to current behavior.
 pub(crate) fn plan_model_loading(
@@ -263,11 +372,7 @@ pub(crate) fn plan_context(
     has_projection_model: bool,
     arch: ModelArchitecture,
 ) -> Result<u32, MemoryError> {
-    let n_ubatch = if has_projection_model {
-        n_ctx.min(2048)
-    } else {
-        n_ctx.min(512)
-    };
+    let n_ubatch = n_ctx.min(n_ubatch(has_projection_model));
 
     if has_projection_model && n_ctx < 2048 {
         warn!(
