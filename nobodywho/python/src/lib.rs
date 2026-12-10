@@ -4561,7 +4561,7 @@ impl Device {
     /// True when a bandwidth is a default because the chip isn't in nobodywho's table.
     #[getter]
     fn bandwidth_guessed(&self) -> bool {
-        self.inner.bandwidth_guessed
+        self.inner.bandwidth_guessed()
     }
 
     fn __repr__(&self) -> String {

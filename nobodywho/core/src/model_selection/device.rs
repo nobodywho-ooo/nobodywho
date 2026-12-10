@@ -71,8 +71,10 @@ pub struct Device {
     pub gpu_gbs: f64,
     /// Memory bandwidth of the host RAM, GB/s.
     pub ram_gbs: f64,
-    /// True when a bandwidth is a default because the chip isn't in our table.
-    pub bandwidth_guessed: bool,
+    /// True when `gpu_gbs` is a default because the GPU isn't in our table.
+    pub gpu_bandwidth_guessed: bool,
+    /// True when `ram_gbs` is a default because the CPU isn't in our table.
+    pub ram_bandwidth_guessed: bool,
 }
 
 impl Device {
@@ -109,7 +111,8 @@ impl Device {
             gpu_working_set,
             gpu_gbs: 0.0,
             ram_gbs: 0.0,
-            bandwidth_guessed: false,
+            gpu_bandwidth_guessed: false,
+            ram_bandwidth_guessed: false,
         })
     }
 
@@ -162,18 +165,17 @@ impl Device {
             gpu_working_set,
             gpu_gbs: 0.0,
             ram_gbs: 0.0,
-            bandwidth_guessed: false,
+            gpu_bandwidth_guessed: false,
+            ram_bandwidth_guessed: false,
         }))
     }
 
     fn with_bandwidths(mut self) -> Self {
         let t = table::devices();
-        let mut guessed = false;
-        let mut look = |name: Option<&str>, default: f64| {
-            name.and_then(|n| t.bandwidth(n)).unwrap_or_else(|| {
-                guessed = true;
-                default
-            })
+        // (bandwidth, guessed)
+        let look = |name: Option<&str>, default: f64| {
+            name.and_then(|n| t.bandwidth(n))
+                .map_or((default, true), |gbs| (gbs, false))
         };
         // Apple silicon: the CPU's name is the chip's too, so either one finds it.
         let apple_name = self.gpu_name.as_deref().or(Some(self.cpu_name.as_str()));
@@ -186,10 +188,14 @@ impl Device {
             Accelerator::DiscreteGpu => look(self.gpu_name.as_deref(), t.unknown.discrete_gpu_gbs),
             _ => ram_gbs,
         };
-        self.ram_gbs = ram_gbs;
-        self.gpu_gbs = gpu_gbs;
-        self.bandwidth_guessed = guessed;
+        (self.ram_gbs, self.ram_bandwidth_guessed) = ram_gbs;
+        (self.gpu_gbs, self.gpu_bandwidth_guessed) = gpu_gbs;
         self
+    }
+
+    /// True when either bandwidth is a default.
+    pub fn bandwidth_guessed(&self) -> bool {
+        self.gpu_bandwidth_guessed || self.ram_bandwidth_guessed
     }
 
     /// RAM the OS itself always uses (GUESSED until we measure it, see devices.toml).
@@ -228,10 +234,14 @@ impl Device {
                 self.ram_gbs
             ),
         };
-        let guess = if self.bandwidth_guessed {
-            " (bandwidth guessed: chip not in our table)"
-        } else {
-            ""
+        let guess = match (self.gpu_bandwidth_guessed, self.ram_bandwidth_guessed) {
+            (true, true) if self.accelerator != Accelerator::DiscreteGpu => {
+                " (bandwidth guessed: chip not in our table)"
+            }
+            (true, true) => " (bandwidths guessed: GPU and CPU not in our table)",
+            (true, false) => " (VRAM bandwidth guessed: GPU not in our table)",
+            (false, true) => " (RAM bandwidth guessed: CPU not in our table)",
+            (false, false) => "",
         };
         format!(
             "{:?} on {gpu} / {}, {mem}{guess}",
