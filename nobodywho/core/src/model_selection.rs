@@ -295,7 +295,12 @@ pub fn select_model(
         memory_gib_at_min_ctx: p.memory_gib,
         budget,
         tied_with: tied[1..].iter().map(|(c, _)| c.name.clone()).collect(),
-        speed_guessed: device.bandwidth_guessed,
+        // Only a guess for the memory the placement actually reads from counts.
+        speed_guessed: match p.placement {
+            Placement::Cpu => device.ram_bandwidth_guessed,
+            Placement::Gpu => device.gpu_bandwidth_guessed,
+            _ => device.bandwidth_guessed(),
+        },
         reason,
     })
 }
@@ -542,6 +547,20 @@ mod tests {
             &Constraints::default(),
         );
         assert!(s.speed_guessed);
+    }
+
+    #[test]
+    fn an_unknown_cpu_doesnt_matter_when_all_is_in_vram() {
+        let dev = pc(
+            Accelerator::DiscreteGpu,
+            Some("NVIDIA GeForce RTX 4060 Laptop GPU"),
+            "Some Future CPU 9000",
+            16.0,
+            8.0,
+        );
+        assert!(dev.ram_bandwidth_guessed && !dev.gpu_bandwidth_guessed);
+        let s = pick(&dev, &Constraints::default());
+        assert!(matches!(s.placement, Placement::Gpu) && !s.speed_guessed);
     }
 
     #[test]
