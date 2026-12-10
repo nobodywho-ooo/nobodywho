@@ -277,16 +277,7 @@ impl<'a> InferenceEngine<'a> {
         // ggml's per-node barrier.
         let n_threads = crate::cpu::inference_thread_count(n_threads) as i32;
         let planned_n_ctx = std::cmp::min(n_ctx, model.language_model.n_ctx_train());
-        let planned_n_ubatch = memory::plan_context(
-            planned_n_ctx,
-            model.projection_model.is_some(),
-            memory::ModelArchitecture {
-                n_layers: model.language_model.n_layer(),
-                n_embd: model.language_model.n_embd() as u32,
-                n_head: model.language_model.n_head(),
-                n_head_kv: model.language_model.n_head_kv(),
-            },
-        )?;
+        let planned_n_ubatch = memory::plan_context(planned_n_ctx, model)?;
         let n_seq_max = if use_embeddings
             && !matches!(
                 pooling_type,
@@ -1059,7 +1050,7 @@ impl<E> From<ReadError> for BatchedReadError<E> {
 /// The window size of a model with sliding-window attention layers (e.g. Gemma 3/4), from
 /// the GGUF metadata (`<arch>.attention.sliding_window`).
 // FIXME(jonathan): expose llama_model_n_swa in llamacpprs
-fn sliding_window(model: &LlamaModel) -> Option<u32> {
+pub(crate) fn sliding_window(model: &LlamaModel) -> Option<u32> {
     model
         .meta_val_str("general.architecture")
         .and_then(|arch| model.meta_val_str(&format!("{arch}.attention.sliding_window")))
