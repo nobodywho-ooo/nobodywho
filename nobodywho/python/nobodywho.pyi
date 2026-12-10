@@ -1024,6 +1024,50 @@ class DecisionAsync:
     async def decide(self, /, *, state: "object", questions: "dict") -> "dict": ...
 
 @final
+class Device:
+    """
+    A device for model selection: this one (`detect_device()`), or one described for a
+    what-if (`Device(...)`), with memory bandwidths from nobodywho's chip table.
+
+    Args:
+        ram_gb: Total RAM in GiB.
+        accelerator: What runs the model: "metal" (Apple silicon), "discrete_gpu",
+            "integrated_gpu" or "cpu".
+        gpu_name: The GPU's name as llama.cpp reports it, e.g. "NVIDIA GeForce RTX 4060 Laptop GPU"
+            or "Apple M4". Used to look up its memory bandwidth.
+        cpu_name: The CPU's name, e.g. "AMD Ryzen AI 7 350". Its RAM bandwidth serves the CPU
+            and integrated GPUs.
+        vram_gb: A discrete GPU's VRAM in GiB.
+        platform: "macos", "linux", "windows", "ios" or "android".
+    """
+    def __new__(
+        cls,
+        /,
+        ram_gb: float,
+        accelerator: str = "cpu",
+        gpu_name: str | None = None,
+        cpu_name: str = "unknown CPU",
+        vram_gb: float = 0.0,
+        platform: str | None = None,
+    ) -> Device: ...
+    def __repr__(self, /) -> str: ...
+    @property
+    def bandwidth_guessed(self, /) -> bool:
+        """
+        True when a bandwidth is a default because the chip isn't in nobodywho's table.
+        """
+    @property
+    def gpu_gbs(self, /) -> float:
+        """
+        Memory bandwidth of the GPU's memory (VRAM, or the shared RAM), in GB/s.
+        """
+    @property
+    def ram_gbs(self, /) -> float:
+        """
+        Memory bandwidth of the host RAM, in GB/s.
+        """
+
+@final
 class Encoder:
     """
     `Encoder` will let you generate vector representations of text.
@@ -1737,6 +1781,78 @@ class SamplerPresets:
         """
 
 @final
+class Selection:
+    """
+    The model `pick_model` selected, with what decided it.
+    """
+    def __repr__(self, /) -> str: ...
+    @property
+    def conservative_decode_tok_s(self, /) -> float:
+        """
+        The prediction divided by the backend's error margin. It met `min_decode_tok_s`.
+        """
+    @property
+    def download_gb(self, /) -> float: ...
+    def load(
+        self,
+        /,
+        use_gpu_if_available: bool = True,
+        on_download_progress: "typing.Callable[[int, int], None] | None" = None,
+    ) -> "Model":
+        """
+        Load the selected model (downloading it on first use).
+        """
+    @property
+    def memory_gib_at_min_ctx(self, /) -> float: ...
+    @property
+    def model_path(self, /) -> str:
+        """
+        Pass this to `Model(...)`; it is downloaded on first use.
+        """
+    @property
+    def n_ctx(self, /) -> int:
+        """
+        The context size to create chats with: the memory left within the budget, up to the
+        model's trained length.
+        """
+    @property
+    def name(self, /) -> str:
+        """
+        The candidate's name, e.g. "Qwen3.5-9B-Q4_K_M".
+        """
+    @property
+    def placement(self, /) -> str:
+        """
+        Where the weights go, e.g. "all on the GPU".
+        """
+    @property
+    def predicted_decode_tok_s(self, /) -> float: ...
+    @property
+    def quality(self, /) -> float:
+        """
+        nobodywho's quality score, 0-100.
+        """
+    @property
+    def ram_budget_gib(self, /) -> float: ...
+    @property
+    def reason(self, /) -> str:
+        """
+        Why this model: the budget, the prediction, ties and smarter models that were rejected.
+        """
+    @property
+    def speed_guessed(self, /) -> bool:
+        """
+        The device's bandwidth is a default because its chip isn't in nobodywho's table.
+        """
+    @property
+    def tied_with(self, /) -> list[str]:
+        """
+        As smart within the noise, but slower.
+        """
+    @property
+    def vram_budget_gib(self, /) -> float | None: ...
+
+@final
 class SpeechToText:
     """
     `SpeechToText` transcribes speech to text using a Whisper ONNX model.
@@ -2036,6 +2152,11 @@ def cosine_similarity(a: Sequence[float], b: Sequence[float]) -> float:
         ValueError: If vectors have different lengths
     """
 
+def detect_device(use_gpu: bool = True) -> "Device":
+    """
+    Detect this device as model selection sees it.
+    """
+
 def download_model(
     model_path: str | PathLike[str],
     headers: dict[str, str] | None = None,
@@ -2068,6 +2189,43 @@ def get_cached_models() -> list[tuple[str, int]]:
 
     Raises:
         RuntimeError: If the cache directory cannot be read
+    """
+
+def pick_model(
+    min_decode_tok_s: float = 5.0,
+    min_ctx: int = 4096,
+    max_bytes: int | None = None,
+    max_fraction: float | None = None,
+    reserve_bytes: int | None = None,
+    use_gpu: bool = True,
+    device: Device | None = None,
+) -> "Selection":
+    """
+    Pick the smartest model that meets the constraints on this device (or on `device`).
+
+    The budget plans from the device's capacity (total memory minus what the OS uses), not
+    from what is free right now, so the pick is the same on every launch. The memory limits
+    are optional and the strictest applies. On a discrete GPU they limit RAM; VRAM is used up
+    to a small margin.
+
+    Args:
+        min_decode_tok_s: Decode speed the model must reach, in tokens per second. Checked
+            against a conservative prediction (the predicted speed divided by its error margin).
+        min_ctx: The smallest context the app works with. The rest of the budget grows it.
+        max_bytes: The most memory the model may use.
+        max_fraction: The most memory the model may use, as a share of capacity.
+        reserve_bytes: Memory to leave free for other apps. Defaults to 1.5 GiB on desktops
+            (a light browser) and 0 on phones.
+        use_gpu: Consider the GPU. Defaults to True.
+        device: A `Device` to pick for instead of this one (a what-if).
+
+    Returns:
+        A `Selection`. Load it with `selection.load()`, and create chats with
+        `n_ctx=selection.n_ctx`.
+
+    Raises:
+        RuntimeError: If no model meets the constraints; the message names the closest miss.
+        ValueError: If a constraint is invalid.
     """
 
 def python_tool(
