@@ -201,7 +201,7 @@ pub fn get_model_cancellable(
     // the context. Android picks its device below, and the web has no GPU.
     let fitted = if use_gpu && !cfg!(any(target_os = "android", target_os = "emscripten")) {
         memory::fit_gpu_offload(
-            LlamaModelParams::default().with_load_mtp(mtp_bundled),
+            mtp_bundled,
             &real_model_path,
             real_mmproj_path.as_deref(),
             real_draft_model_path.as_deref().filter(|_| !mtp_bundled),
@@ -209,7 +209,7 @@ pub fn get_model_cancellable(
     } else {
         None
     };
-    let (model_params, gpu_layers) = match fitted {
+    let (model_params, gpu_layers, draft_device) = match fitted {
         Some(fitted) => fitted,
         None => {
             let gpu_layers =
@@ -239,9 +239,18 @@ pub fn get_model_cancellable(
                 model_params = model_params.with_devices(&devices).map_err(|e| {
                     LoadModelError::InvalidModel(format!("Failed to select Android GPU: {e}"))
                 })?;
+            } else if gpu_layers == 0
+                && !cfg!(target_os = "emscripten")
+                && memory::select_best_gpu().is_some()
+            {
+                // Explicitly select CPU when GPUs exist so llama.cpp doesn't attach
+                // an idle GPU compute buffer (leave untouched on WASM / CPU-only builds).
+                model_params = model_params.with_devices(&[]).map_err(|e| {
+                    LoadModelError::InvalidModel(format!("Failed to select CPU device: {e}"))
+                })?;
             }
 
-            (Box::pin(model_params), gpu_layers)
+            (Box::pin(model_params), gpu_layers, None)
         }
     };
 
@@ -290,10 +299,18 @@ pub fn get_model_cancellable(
             Some(DraftModel::Bundled)
         }
         Some(path) => {
-            info!(path = %path.display(), "Loading MTP draft model");
-            let draft_params = pin!(LlamaModelParams::default()
+            info!(path = %path.display(), ?draft_device, "Loading MTP draft model");
+            let mut draft_params = LlamaModelParams::default()
                 .with_n_gpu_layers(gpu_layers)
-                .with_load_mtp(true));
+                .with_load_mtp(true);
+            if let Some(dev) = draft_device {
+                draft_params = draft_params.with_devices(&[dev]).map_err(|e| {
+                    LoadModelError::InvalidModel(format!(
+                        "Failed to select GPU device for MTP draft: {e}"
+                    ))
+                })?;
+            }
+            let draft_params = pin!(draft_params);
             let draft =
                 LlamaModel::load_from_file(&LLAMA_BACKEND, path, &draft_params).map_err(|e| {
                     let error_msg = format!(

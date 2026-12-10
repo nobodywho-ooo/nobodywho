@@ -3386,6 +3386,7 @@ dependencies = [
  "indicatif",
  "libc",
  "llama-cpp-2",
+ "llama-cpp-sys-2",
  "llguidance",
  "mel_spec",
  "miette",

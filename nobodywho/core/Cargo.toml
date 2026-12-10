@@ -32,6 +32,8 @@ llama-cpp-2 = { git = "https://github.com/nobodywho-ooo/llama-cpp-rs.git", branc
     "llguidance",
     "common",
 ] }
+# Direct dep only for the tiny ggml matmul micro-benchmark in memory.rs (iGPU vs CPU).
+llama-cpp-sys-2 = { git = "https://github.com/nobodywho-ooo/llama-cpp-rs.git", branch = "lfm-support-hack", default-features = false }
 tokio = { version = "1.43.0", features = [
     "sync",
     "rt",
