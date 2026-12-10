@@ -861,13 +861,16 @@ def test_constrain_with_json_schema(model):
     """constrain_with_json_schema() forces output to be a JSON object even when the
     model would naturally produce a long prose answer."""
 
+    # Avoid an unconstrained string field here: asking for a detailed explanation
+    # makes small models want a raw newline inside the JSON string (which JSON
+    # forbids), derailing them into a whitespace or repetition loop until n_ctx fills.
     chat = nobodywho.Chat(
         model,
         sampler=nobodywho.SamplerPresets.constrain_with_json_schema(
             {
                 "type": "object",
-                "properties": {"answer": {"type": "string"}},
-                "required": ["answer"],
+                "properties": {"is_blue": {"type": "boolean"}},
+                "required": ["is_blue"],
                 "additionalProperties": False,
             }
         ),
@@ -877,8 +880,9 @@ def test_constrain_with_json_schema(model):
     response = chat.ask("Explain in detail why the sky appears blue.").completed()
     parsed = json.loads(response)
     assert isinstance(parsed, dict), f"Expected JSON object, got: {response!r}"
-    assert all(isinstance(v, str) for v in parsed.values()), (
-        f"All values should be strings: {response!r}"
+    assert set(parsed.keys()) == {"is_blue"}, f"Unexpected keys: {response!r}"
+    assert isinstance(parsed["is_blue"], bool), (
+        f"Expected boolean value, got: {response!r}"
     )
 
 
