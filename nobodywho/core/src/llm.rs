@@ -5,8 +5,8 @@ use crate::model_selection;
 use crate::tokenizer::ProjectionModel;
 use llama_cpp_2::context::params::LlamaPoolingType;
 use llama_cpp_2::llama_backend::LlamaBackend;
-use llama_cpp_2::model::params::LlamaModelParams;
 use llama_cpp_2::model::LlamaModel;
+use llama_cpp_2::model::params::LlamaModelParams;
 use std::pin::pin;
 use std::sync::{LazyLock, Mutex};
 use tracing::{error, info, info_span, warn};
@@ -14,8 +14,8 @@ use tracing::{error, info, info_span, warn};
 // Back-compat re-exports: bindings (Python, Godot, Flutter) import these via
 // `nobodywho::llm::*`. The implementations now live in `crate::huggingface`.
 pub use crate::huggingface::{
-    default_progress_callback, get_cached_models, throttled_progress_callback,
-    DownloadCancellationCallback, DownloadProgressCallback,
+    DownloadCancellationCallback, DownloadProgressCallback, default_progress_callback,
+    get_cached_models, throttled_progress_callback,
 };
 
 pub(crate) static LLAMA_BACKEND: LazyLock<LlamaBackend> = LazyLock::new(|| {
@@ -291,9 +291,11 @@ pub fn get_model_cancellable(
         }
         Some(path) => {
             info!(path = %path.display(), "Loading MTP draft model");
-            let draft_params = pin!(LlamaModelParams::default()
-                .with_n_gpu_layers(gpu_layers)
-                .with_load_mtp(true));
+            let draft_params = pin!(
+                LlamaModelParams::default()
+                    .with_n_gpu_layers(gpu_layers)
+                    .with_load_mtp(true)
+            );
             let draft =
                 LlamaModel::load_from_file(&LLAMA_BACKEND, path, &draft_params).map_err(|e| {
                     let error_msg = format!(
@@ -345,8 +347,8 @@ pub type WriteOutput =
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
     fn model_keeps_its_source() {

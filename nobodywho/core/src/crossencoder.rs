@@ -138,7 +138,7 @@ impl CrossEncoderAsync {
 mod tests {
     use super::*;
     use crate::test_utils;
-    use rand::{rngs::StdRng, seq::SliceRandom, SeedableRng};
+    use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
 
     #[tokio::test]
     async fn test_crossencoder_async() -> Result<(), Box<dyn std::error::Error>> {

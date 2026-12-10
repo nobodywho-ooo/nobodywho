@@ -1,6 +1,6 @@
 use crate::errors::SpeechToTextError;
 use crate::onnx::Device;
-use crate::speech_to_text::{architectures, audio, AudioInput, SpeechToTextConfig};
+use crate::speech_to_text::{AudioInput, SpeechToTextConfig, architectures, audio};
 use crate::stream::StreamOutput;
 use std::time::Instant;
 use tokio::sync::mpsc::UnboundedSender;

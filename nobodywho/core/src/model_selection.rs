@@ -85,9 +85,11 @@ mod tests {
     #[test]
     fn recommendations_are_sorted_with_a_fallback() {
         assert_eq!(RECOMMENDATIONS.first().map(|entry| entry.0), Some(0));
-        assert!(RECOMMENDATIONS
-            .windows(2)
-            .all(|entries| entries[0].0 < entries[1].0));
+        assert!(
+            RECOMMENDATIONS
+                .windows(2)
+                .all(|entries| entries[0].0 < entries[1].0)
+        );
     }
 
     #[test]

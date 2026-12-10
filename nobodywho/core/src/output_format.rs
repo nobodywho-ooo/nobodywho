@@ -116,7 +116,9 @@ pub struct ListSyntax {
 
 #[derive(Debug, thiserror::Error)]
 pub enum FormatError {
-    #[error("{format_name} expects {marker:?} to be a single special token, but the vocabulary doesn't have one")]
+    #[error(
+        "{format_name} expects {marker:?} to be a single special token, but the vocabulary doesn't have one"
+    )]
     NotSpecial {
         format_name: &'static str,
         marker: &'static str,

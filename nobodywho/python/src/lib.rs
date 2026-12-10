@@ -1,7 +1,7 @@
 use nobodywho::worker::AsyncWorker;
 use pyo3::exceptions::PyKeyboardInterrupt;
 use pyo3::prelude::*;
-use pyo3::{type_hint_union, PyTypeInfo};
+use pyo3::{PyTypeInfo, type_hint_union};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -1252,7 +1252,7 @@ fn build_text_to_speech_config(
                     _ => {
                         return Err(pyo3::exceptions::PyValueError::new_err(
                             "precision must be 'int8' or 'fp32' for Pocket TTS",
-                        ))
+                        ));
                     }
                 };
             }
@@ -1578,7 +1578,7 @@ impl ChatCompletionStream {
                 None => {
                     return Err(pyo3::exceptions::PyRuntimeError::new_err(
                         "completion stream ended without a response",
-                    ))
+                    ));
                 }
             }
         }
@@ -5174,8 +5174,8 @@ fn get_cached_models() -> PyResult<Vec<(String, usize)>> {
 #[cfg(test)]
 mod completion_tests {
     use super::{
-        response_messages_from_python, split_reasoning_content, ParsedResponseText,
-        ReasoningStreamParser,
+        ParsedResponseText, ReasoningStreamParser, response_messages_from_python,
+        split_reasoning_content,
     };
     use pyo3::types::PyString;
 
@@ -5376,18 +5376,6 @@ pub mod nobodywhopython {
     }
 
     #[pymodule_export]
-    use super::bash_tool;
-    #[pymodule_export]
-    use super::cosine_similarity;
-    #[pymodule_export]
-    use super::download_model;
-    #[pymodule_export]
-    use super::get_cached_models;
-    #[pymodule_export]
-    use super::python_tool;
-    #[pymodule_export]
-    use super::tool;
-    #[pymodule_export]
     use super::Audio;
     #[pymodule_export]
     use super::Chat;
@@ -5481,4 +5469,16 @@ pub mod nobodywhopython {
     use super::VoiceActivityDetection;
     #[pymodule_export]
     use super::VoiceActivityDetectionEvent;
+    #[pymodule_export]
+    use super::bash_tool;
+    #[pymodule_export]
+    use super::cosine_similarity;
+    #[pymodule_export]
+    use super::download_model;
+    #[pymodule_export]
+    use super::get_cached_models;
+    #[pymodule_export]
+    use super::python_tool;
+    #[pymodule_export]
+    use super::tool;
 }

@@ -1,6 +1,6 @@
 use crate::errors::TextToSpeechError;
-use crate::text_to_speech::architecture::TextToSpeechArchitectureImpl;
 use crate::text_to_speech::TextToSpeechDevice;
+use crate::text_to_speech::architecture::TextToSpeechArchitectureImpl;
 use ndarray::{Array, ArrayD, IxDyn};
 use ort::session::{Session, SessionInputValue, SessionOutputs};
 use ort::value::{DynTensor, DynValue, Tensor};
