@@ -276,8 +276,9 @@ impl<'a> InferenceEngine<'a> {
         // rather than logical ones: hyperthread siblings and efficiency cores slow down
         // ggml's per-node barrier.
         let n_threads = crate::cpu::inference_thread_count(n_threads) as i32;
-        let ctx_plan = memory::plan_context(
-            std::cmp::min(n_ctx, model.language_model.n_ctx_train()),
+        let planned_n_ctx = std::cmp::min(n_ctx, model.language_model.n_ctx_train());
+        let planned_n_ubatch = memory::plan_context(
+            planned_n_ctx,
             model.projection_model.is_some(),
             memory::ModelArchitecture {
                 n_layers: model.language_model.n_layer(),
@@ -286,7 +287,6 @@ impl<'a> InferenceEngine<'a> {
                 n_head_kv: model.language_model.n_head_kv(),
             },
         )?;
-        let planned_n_ctx = ctx_plan.n_ctx;
         let n_seq_max = if use_embeddings
             && !matches!(
                 pooling_type,
@@ -301,11 +301,8 @@ impl<'a> InferenceEngine<'a> {
         let n_ubatch = if use_embeddings {
             planned_n_ctx
         } else {
-            ctx_plan.n_ubatch
+            planned_n_ubatch
         };
-        for w in &ctx_plan.warnings {
-            warn!("{}", w);
-        }
 
         // A full-size SWA cache can be cut anywhere, but costs as much as full attention
         // (4.8 GB at 24k tokens for Gemma 4 26B). The windowed cache can only be cut inside
@@ -750,7 +747,7 @@ impl<'a> InferenceEngine<'a> {
 
         self.n_past += tokens.len() as i32;
 
-        debug!("Completed read tokens operation, n_past: {}", self.n_past);
+        debug!(n_past = self.n_past, "Completed read tokens operation");
 
         Ok(self)
     }
