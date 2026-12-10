@@ -10773,6 +10773,11 @@ rec {
             features = [ "android-static-stdcxx" "vulkan" "opencl" ];
           }
           {
+            name = "llama-cpp-sys-2";
+            packageId = "llama-cpp-sys-2";
+            usesDefaultFeatures = false;
+          }
+          {
             name = "llguidance";
             packageId = "llguidance";
           }
