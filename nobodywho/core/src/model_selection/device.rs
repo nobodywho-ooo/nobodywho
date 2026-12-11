@@ -1,17 +1,16 @@
-//! What the selection needs to know about a device: its memory pools, which accelerator runs
-//! the model, and the memory bandwidth that sets the decode speed.
+//! What the selection reads from a device: its memory, and the memory bandwidth that sets
+//! the decode speed.
 
-use super::table;
 use crate::errors::MemoryDetectionError;
-use crate::host_memory;
+use crate::memory;
 use llama_cpp_2::LlamaBackendDeviceType as DeviceType;
 
 const GIB: f64 = (1u64 << 30) as f64;
 
-/// What runs the model's layers.
+/// What runs the model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Accelerator {
-    /// Apple silicon: the GPU shares the RAM, up to Metal's working-set limit.
+    /// Apple silicon: the GPU shares the RAM.
     Metal,
     /// A GPU with its own VRAM, next to the host RAM.
     DiscreteGpu,
@@ -20,232 +19,268 @@ pub enum Accelerator {
     Cpu,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Platform {
-    MacOs,
-    Ios,
-    Android,
-    Linux,
-    Windows,
-    Other,
-}
-
-impl Platform {
-    pub fn current() -> Self {
-        if cfg!(target_os = "macos") {
-            Platform::MacOs
-        } else if cfg!(target_os = "ios") {
-            Platform::Ios
-        } else if cfg!(target_os = "android") {
-            Platform::Android
-        } else if cfg!(target_os = "linux") {
-            Platform::Linux
-        } else if cfg!(target_os = "windows") {
-            Platform::Windows
-        } else {
-            Platform::Other
-        }
-    }
-
-    /// Phones: the OS decides how much the foreground app may use, and kills others for it.
-    pub fn is_mobile(self) -> bool {
-        matches!(self, Platform::Ios | Platform::Android)
-    }
+/// Memory bandwidth in GB/s, and whether it is a default because the chip isn't in our table.
+#[derive(Clone, Copy, Debug)]
+pub struct Bandwidth {
+    pub gbs: f64,
+    pub guessed: bool,
 }
 
 #[derive(Clone, Debug)]
 pub struct Device {
-    pub platform: Platform,
     pub accelerator: Accelerator,
-    /// The Metal or discrete/integrated GPU's name, as llama.cpp reports it.
     pub gpu_name: Option<String>,
     pub cpu_name: String,
     pub ram_total: u64,
-    /// Free RAM now. Only used on phones, where it is what the app may use.
-    pub ram_available: u64,
-    /// A discrete GPU's VRAM; 0 otherwise.
-    pub vram_total: u64,
-    /// Metal's `recommendedMaxWorkingSetSize`: the most the GPU may use of the shared RAM.
-    pub gpu_working_set: Option<u64>,
-    /// Memory bandwidth of the VRAM (discrete GPU) or of the shared RAM (everything else), GB/s.
-    pub gpu_gbs: f64,
-    /// Memory bandwidth of the host RAM, GB/s.
-    pub ram_gbs: f64,
-    /// True when `gpu_gbs` is a default because the GPU isn't in our table.
-    pub gpu_bandwidth_guessed: bool,
-    /// True when `ram_gbs` is a default because the CPU isn't in our table.
-    pub ram_bandwidth_guessed: bool,
+    /// RAM free now. Only the context, which is allocated now, is limited by it.
+    pub ram_free: u64,
+    /// A cap on the RAM the model can have, whatever the constraints: what a GPU that shares
+    /// the RAM may use of it, and what the OS lets the app have on a phone.
+    pub ram_cap: Option<u64>,
+    /// Free VRAM of the discrete GPUs, less the margin llama.cpp keeps on each; 0 without one.
+    pub vram_free: u64,
+    /// The memory the GPU reads: VRAM on a discrete GPU, else the RAM.
+    pub gpu_bandwidth: Bandwidth,
+    pub ram_bandwidth: Bandwidth,
 }
 
 impl Device {
-    /// Describe a device that isn't this one (a what-if), with bandwidths from the chip table.
+    /// A device that isn't this one (a what-if), idle, with bandwidths from the chip table.
+    /// `vram_free` only counts for a discrete GPU.
     pub fn describe(
-        platform: Platform,
         accelerator: Accelerator,
         gpu_name: Option<String>,
         cpu_name: String,
         ram_total: u64,
-        vram_total: u64,
+        vram_free: u64,
     ) -> Self {
-        let gpu_working_set = (accelerator == Accelerator::Metal).then(|| {
-            // Apple's limit is about two thirds of RAM on 8 GB Macs and three quarters above.
-            let share = if ram_total as f64 <= 8.0 * GIB {
-                0.67
-            } else {
-                0.75
-            };
-            (ram_total as f64 * share) as u64
-        });
-        Self::with_bandwidths(Device {
-            platform,
+        let (gpu_bandwidth, ram_bandwidth) =
+            bandwidths(accelerator, gpu_name.as_deref(), &cpu_name);
+        Device {
             accelerator,
             gpu_name,
             cpu_name,
             ram_total,
-            ram_available: ram_total,
-            vram_total: if accelerator == Accelerator::DiscreteGpu {
-                vram_total
+            ram_free: ram_total,
+            ram_cap: None,
+            vram_free: if accelerator == Accelerator::DiscreteGpu {
+                vram_free
             } else {
                 0
             },
-            gpu_working_set,
-            gpu_gbs: 0.0,
-            ram_gbs: 0.0,
-            gpu_bandwidth_guessed: false,
-            ram_bandwidth_guessed: false,
-        })
+            gpu_bandwidth,
+            ram_bandwidth,
+        }
     }
 
     /// This device, as llama.cpp's backends see it.
     pub fn detect(use_gpu: bool) -> Result<Self, MemoryDetectionError> {
-        let host = host_memory::available()?;
-        let devices = llama_cpp_2::list_llama_ggml_backend_devices();
-        let cpu_name = devices
-            .iter()
+        let memory = memory::detect_memory(use_gpu)?;
+        let cpu_name = llama_cpp_2::list_llama_ggml_backend_devices()
+            .into_iter()
             .find(|d| matches!(d.device_type, DeviceType::Cpu))
-            .map(|d| d.description.clone())
-            .unwrap_or_else(|| "unknown CPU".to_string());
+            .map_or_else(|| "unknown CPU".to_string(), |d| d.description);
+        let gpu = use_gpu.then(memory::select_best_gpu).flatten();
+        // Apple silicon and phones share RAM with the GPU, whatever type the backend reports.
         let apple_silicon = cfg!(all(target_vendor = "apple", target_arch = "aarch64"));
-        let gpus: Vec<_> = if use_gpu {
-            crate::memory::usable_gpus(devices).collect()
-        } else {
-            vec![]
-        };
-        let largest = |ty: fn(&DeviceType) -> bool| {
-            gpus.iter()
-                .filter(|d| ty(&d.device_type))
-                .max_by_key(|d| d.memory_total)
-        };
-        let (accelerator, gpu, vram_total, gpu_working_set) = if apple_silicon {
-            // Metal reports its device as a `Gpu`; its memory_total is the working-set limit.
-            match largest(|t| matches!(t, DeviceType::Gpu | DeviceType::IntegratedGpu)) {
-                Some(d) => (Accelerator::Metal, Some(d), 0, Some(d.memory_total as u64)),
-                None => (Accelerator::Cpu, None, 0, None),
+        let phone = cfg!(any(target_os = "ios", target_os = "android"));
+        let accelerator = match &gpu {
+            None => Accelerator::Cpu,
+            Some(_) if apple_silicon => Accelerator::Metal,
+            Some(d) if !phone && matches!(d.device_type, DeviceType::Gpu) => {
+                Accelerator::DiscreteGpu
             }
-        } else if let Some(d) = largest(|t| matches!(t, DeviceType::Gpu)) {
-            (
-                Accelerator::DiscreteGpu,
-                Some(d),
-                d.memory_total as u64,
-                None,
-            )
-        } else if let Some(d) = largest(|t| matches!(t, DeviceType::IntegratedGpu)) {
-            (Accelerator::IntegratedGpu, Some(d), 0, None)
-        } else {
-            (Accelerator::Cpu, None, 0, None)
+            Some(_) => Accelerator::IntegratedGpu,
         };
-        Ok(Self::with_bandwidths(Device {
-            platform: Platform::current(),
+        // Loading leaves this margin free on each GPU (`memory::fit_params`).
+        let discrete = memory::usable_gpus(llama_cpp_2::list_llama_ggml_backend_devices())
+            .filter(|d| matches!(d.device_type, DeviceType::Gpu))
+            .count() as u64;
+        let margin = discrete * memory::FIT_MARGIN_BYTES as u64;
+        let vram_free = memory
+            .vram
+            .map_or(0, |vram| vram.free.saturating_sub(margin));
+        let mut device = Device::describe(
             accelerator,
-            gpu_name: gpu.map(|d| d.description.clone()),
+            gpu.as_ref().map(|d| d.description.clone()),
             cpu_name,
-            ram_total: host.total_bytes,
-            ram_available: host.available_bytes,
-            vram_total,
-            gpu_working_set,
-            gpu_gbs: 0.0,
-            ram_gbs: 0.0,
-            gpu_bandwidth_guessed: false,
-            ram_bandwidth_guessed: false,
-        }))
-    }
-
-    fn with_bandwidths(mut self) -> Self {
-        let t = table::devices();
-        // (bandwidth, guessed)
-        let look = |name: Option<&str>, default: f64| {
-            name.and_then(|n| t.bandwidth(n))
-                .map_or((default, true), |gbs| (gbs, false))
-        };
-        // Apple silicon: the CPU's name is the chip's too, so either one finds it.
-        let apple_name = self.gpu_name.as_deref().or(Some(self.cpu_name.as_str()));
-        let ram_gbs = match self.accelerator {
-            Accelerator::Metal => look(apple_name, t.unknown.apple_gbs),
-            _ if self.cpu_name.starts_with("Apple") => look(apple_name, t.unknown.apple_gbs),
-            _ => look(Some(self.cpu_name.as_str()), t.unknown.ram_gbs),
-        };
-        let gpu_gbs = match self.accelerator {
-            Accelerator::DiscreteGpu => look(self.gpu_name.as_deref(), t.unknown.discrete_gpu_gbs),
-            _ => ram_gbs,
-        };
-        (self.ram_gbs, self.ram_bandwidth_guessed) = ram_gbs;
-        (self.gpu_gbs, self.gpu_bandwidth_guessed) = gpu_gbs;
-        self
-    }
-
-    /// True when either bandwidth is a default.
-    pub fn bandwidth_guessed(&self) -> bool {
-        self.gpu_bandwidth_guessed || self.ram_bandwidth_guessed
-    }
-
-    /// RAM the OS itself always uses (GUESSED until we measure it, see devices.toml).
-    pub(crate) fn os_baseline(&self) -> u64 {
-        let rules = &table::devices().budget;
-        let steps = if self.platform == Platform::MacOs {
-            &rules.macos_baseline
-        } else {
-            &rules.other_baseline
-        };
-        let total_gib = self.ram_total as f64 / GIB;
-        let gib = steps
-            .iter()
-            .find(|[up_to, _]| total_gib <= *up_to + 0.5)
-            .or(steps.last())
-            .map(|[_, baseline]| *baseline)
-            .unwrap_or(4.0);
-        (gib * GIB) as u64
+            memory.ram.total,
+            vram_free,
+        );
+        device.ram_free = memory.ram.free;
+        // A GPU that shares the RAM may only use part of it (Metal's working-set limit), and a
+        // phone gives the app what it has free.
+        let gpu_share = gpu
+            .filter(|_| accelerator != Accelerator::DiscreteGpu)
+            .map(|d| d.memory_total as u64);
+        device.ram_cap = gpu_share
+            .into_iter()
+            .chain(phone.then_some(memory.ram.free))
+            .min();
+        Ok(device)
     }
 
     /// Short description for logs and the selection's reason.
     pub fn summary(&self) -> String {
         let gib = |b: u64| b as f64 / GIB;
+        let guessed = |b: Bandwidth| if b.guessed { " (guessed)" } else { "" };
+        let ram = format!(
+            "{:.0} GiB RAM at {:.0} GB/s{}",
+            gib(self.ram_total),
+            self.ram_bandwidth.gbs,
+            guessed(self.ram_bandwidth)
+        );
+        let memory = if self.accelerator == Accelerator::DiscreteGpu {
+            format!(
+                "{:.1} GiB free VRAM at {:.0} GB/s{} + {ram}",
+                gib(self.vram_free),
+                self.gpu_bandwidth.gbs,
+                guessed(self.gpu_bandwidth)
+            )
+        } else {
+            ram
+        };
         let gpu = self.gpu_name.as_deref().unwrap_or("no GPU");
-        let mem = match self.accelerator {
-            Accelerator::DiscreteGpu => format!(
-                "{:.0} GiB VRAM at {:.0} GB/s + {:.0} GiB RAM at {:.0} GB/s",
-                gib(self.vram_total),
-                self.gpu_gbs,
-                gib(self.ram_total),
-                self.ram_gbs
-            ),
-            _ => format!(
-                "{:.0} GiB RAM at {:.0} GB/s",
-                gib(self.ram_total),
-                self.ram_gbs
-            ),
-        };
-        let guess = match (self.gpu_bandwidth_guessed, self.ram_bandwidth_guessed) {
-            (true, true) if self.accelerator != Accelerator::DiscreteGpu => {
-                " (bandwidth guessed: chip not in our table)"
-            }
-            (true, true) => " (bandwidths guessed: GPU and CPU not in our table)",
-            (true, false) => " (VRAM bandwidth guessed: GPU not in our table)",
-            (false, true) => " (RAM bandwidth guessed: CPU not in our table)",
-            (false, false) => "",
-        };
         format!(
-            "{:?} on {gpu} / {}, {mem}{guess}",
+            "{:?} on {gpu} / {}, {memory}",
             self.accelerator, self.cpu_name
         )
+    }
+}
+
+/// (GPU, RAM) bandwidths. The RAM's comes from the CPU's name, or a shared GPU's. Unknown RAM
+/// gets one channel of DDR5-5600, a common slow laptop setup; an unknown discrete GPU an
+/// RTX 4050 Laptop's.
+fn bandwidths(
+    accelerator: Accelerator,
+    gpu_name: Option<&str>,
+    cpu_name: &str,
+) -> (Bandwidth, Bandwidth) {
+    let look = |names: &[Option<&str>], default: f64| match names
+        .iter()
+        .flatten()
+        .find_map(|n| chip_bandwidth(n))
+    {
+        Some(gbs) => Bandwidth {
+            gbs,
+            guessed: false,
+        },
+        None => Bandwidth {
+            gbs: default,
+            guessed: true,
+        },
+    };
+    let ram = match accelerator {
+        Accelerator::DiscreteGpu => look(&[Some(cpu_name)], 45.0),
+        _ => look(&[Some(cpu_name), gpu_name], 45.0),
+    };
+    let gpu = match accelerator {
+        Accelerator::DiscreteGpu => look(&[gpu_name], 192.0),
+        _ => ram,
+    };
+    (gpu, ram)
+}
+
+/// The bandwidth of the chip whose pattern is the longest substring of `name`.
+fn chip_bandwidth(name: &str) -> Option<f64> {
+    CHIPS
+        .iter()
+        .filter(|(pattern, _)| name.contains(pattern))
+        .max_by_key(|(pattern, _)| pattern.len())
+        .map(|&(_, gbs)| gbs)
+}
+
+/// Memory bandwidth in GB/s by a substring of the name llama.cpp reports, from vendor
+/// specifications. Only chips whose memory is fixed: most x86 CPUs take RAM of many speeds and
+/// channel counts (a Ryzen AI 7 350 has 45 to 128 GB/s), so they get the default.
+const CHIPS: &[(&str, f64)] = &[
+    ("Apple M1", 68.0),
+    ("Apple M1 Pro", 200.0),
+    ("Apple M1 Max", 400.0),
+    ("Apple M1 Ultra", 800.0),
+    ("Apple M2", 100.0),
+    ("Apple M2 Pro", 200.0),
+    ("Apple M2 Max", 400.0),
+    ("Apple M2 Ultra", 800.0),
+    ("Apple M3", 100.0),
+    ("Apple M3 Pro", 150.0),
+    ("Apple M3 Max", 300.0), // the lower bin; the top one has 400
+    ("Apple M3 Ultra", 819.0),
+    ("Apple M4", 120.0),
+    ("Apple M4 Pro", 273.0),
+    ("Apple M4 Max", 410.0), // the lower bin; the top one has 546
+    ("Apple M5", 153.0),
+    ("Apple M5 Pro", 307.0),
+    ("Apple M5 Max", 460.0), // the lower bin; the top one has 614
+    ("Apple M5 Ultra", 1200.0),
+    ("Apple M6", 153.0), // 170 with 24 GB or more
+    ("Apple A17 Pro", 51.2),
+    ("Apple A18", 60.0), // and the A18 Pro of the MacBook Neo
+    ("Apple A19", 68.2), // 75.8 in the iPhone 17 Pro
+    ("RTX 3050 Laptop", 192.0),
+    ("RTX 3060 Laptop", 336.0),
+    ("RTX 3070 Laptop", 448.0),
+    ("RTX 3080 Laptop", 448.0),
+    ("RTX 3080 Ti Laptop", 512.0),
+    ("RTX 4050 Laptop", 192.0),
+    ("RTX 4060 Laptop", 256.0),
+    ("RTX 4070 Laptop", 256.0),
+    ("RTX 4080 Laptop", 432.0),
+    ("RTX 4090 Laptop", 576.0),
+    ("RTX 5060 Laptop", 384.0),
+    ("RTX 5070 Laptop", 384.0),
+    ("RTX 5070 Ti Laptop", 672.0),
+    ("RTX 5080 Laptop", 896.0),
+    ("RTX 5090 Laptop", 896.0),
+    ("RTX 3060", 360.0),
+    ("RTX 3060 Ti", 448.0),
+    ("RTX 3070", 448.0),
+    ("RTX 3070 Ti", 608.0),
+    ("RTX 3080", 760.0),
+    ("RTX 3080 Ti", 912.0),
+    ("RTX 3090", 936.0),
+    ("RTX 4060", 272.0),
+    ("RTX 4060 Ti", 288.0),
+    ("RTX 4070", 504.0),
+    ("RTX 4070 Ti Super", 672.0),
+    ("RTX 4080", 717.0),
+    ("RTX 4090", 1008.0),
+    ("RTX 5060", 448.0),
+    ("RTX 5060 Ti", 448.0),
+    ("RTX 5070", 672.0),
+    ("RTX 5070 Ti", 896.0),
+    ("RTX 5080", 960.0),
+    ("RTX 5090", 1792.0),
+    ("Radeon 8050S", 256.0), // Strix Halo: LPDDR5X-8000, 256-bit
+    ("Radeon 8060S", 256.0),
+    ("Ultra 5 226V", 136.0), // Lunar Lake: LPDDR5X-8533 on the package
+    ("Ultra 5 228V", 136.0),
+    ("Ultra 5 236V", 136.0),
+    ("Ultra 5 238V", 136.0),
+    ("Ultra 7 256V", 136.0),
+    ("Ultra 7 258V", 136.0),
+    ("Ultra 7 266V", 136.0),
+    ("Ultra 7 268V", 136.0),
+    ("Ultra 9 288V", 136.0),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_longest_match_wins() {
+        assert_eq!(chip_bandwidth("Apple M4 Pro"), Some(273.0));
+        assert_eq!(chip_bandwidth("Apple M4"), Some(120.0));
+        assert_eq!(
+            chip_bandwidth("NVIDIA GeForce RTX 5070 Laptop GPU"),
+            Some(384.0)
+        );
+        assert_eq!(
+            chip_bandwidth("NVIDIA GeForce RTX 5070 Ti Laptop GPU"),
+            Some(672.0)
+        );
+        assert_eq!(chip_bandwidth("NVIDIA GeForce RTX 5070"), Some(672.0));
+        assert_eq!(chip_bandwidth("Some unknown CPU"), None);
     }
 }

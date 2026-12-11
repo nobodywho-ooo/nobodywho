@@ -30,7 +30,7 @@ var chat = await NobodyWhoChat.create(model, {})
 
 This allows for sharing the model between several chats.
 
-You can pass `"auto"` as the model path to select a chat model based on available memory.
+You can pass `"auto"` as the model path to select the smartest chat model that fits this device's memory and is predicted to decode at least 5 tokens per second (or, if none does, a small one).
 
 ## Prompts and responses
 
