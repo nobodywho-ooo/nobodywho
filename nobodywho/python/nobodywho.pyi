@@ -1026,7 +1026,7 @@ class DecisionAsync:
 @final
 class Device:
     """
-    A device for model selection: this one (`detect_device()`), or one described for a
+    A device for model selection: this one (`detect_device()`), or an idle one described for a
     what-if (`Device(...)`), with memory bandwidths from nobodywho's chip table.
 
     Args:
@@ -1035,10 +1035,9 @@ class Device:
             "integrated_gpu" or "cpu".
         gpu_name: The GPU's name as llama.cpp reports it, e.g. "NVIDIA GeForce RTX 4060 Laptop GPU"
             or "Apple M4". Used to look up its memory bandwidth.
-        cpu_name: The CPU's name, e.g. "AMD Ryzen AI 7 350". Its RAM bandwidth serves the CPU
-            and integrated GPUs.
-        vram_gb: A discrete GPU's VRAM in GiB.
-        platform: "macos", "linux", "windows", "ios" or "android".
+        cpu_name: The CPU's name, e.g. "AMD Ryzen AI 7 350". Used to look up the RAM's bandwidth.
+        vram_gb: A discrete GPU's free VRAM in GiB, less the 0.5 GiB llama.cpp keeps free on
+            each GPU (`detect_device()` subtracts it). Ignored for other accelerators.
     """
     def __new__(
         cls,
@@ -1048,24 +1047,8 @@ class Device:
         gpu_name: str | None = None,
         cpu_name: str = "unknown CPU",
         vram_gb: float = 0.0,
-        platform: str | None = None,
     ) -> Device: ...
     def __repr__(self, /) -> str: ...
-    @property
-    def bandwidth_guessed(self, /) -> bool:
-        """
-        True when a bandwidth is a default because the chip isn't in nobodywho's table.
-        """
-    @property
-    def gpu_gbs(self, /) -> float:
-        """
-        Memory bandwidth of the GPU's memory (VRAM, or the shared RAM), in GB/s.
-        """
-    @property
-    def ram_gbs(self, /) -> float:
-        """
-        Memory bandwidth of the host RAM, in GB/s.
-        """
 
 @final
 class Encoder:
@@ -1786,13 +1769,6 @@ class Selection:
     The model `pick_model` selected, with what decided it.
     """
     def __repr__(self, /) -> str: ...
-    @property
-    def conservative_decode_tok_s(self, /) -> float:
-        """
-        The prediction divided by the backend's error margin. It met `min_decode_tok_s`.
-        """
-    @property
-    def download_gb(self, /) -> float: ...
     def load(
         self,
         /,
@@ -1803,7 +1779,10 @@ class Selection:
         Load the selected model (downloading it on first use).
         """
     @property
-    def memory_gib_at_min_ctx(self, /) -> float: ...
+    def memory_gib(self, /) -> float:
+        """
+        Memory at `min_ctx`, in GiB.
+        """
     @property
     def model_path(self, /) -> str:
         """
@@ -1812,8 +1791,8 @@ class Selection:
     @property
     def n_ctx(self, /) -> int:
         """
-        The context size to create chats with: the memory left within the budget, up to the
-        model's trained length.
+        The context size to create chats with: what the memory budget holds, up to the model's
+        trained length.
         """
     @property
     def name(self, /) -> str:
@@ -1823,7 +1802,7 @@ class Selection:
     @property
     def placement(self, /) -> str:
         """
-        Where the weights go, e.g. "all on the GPU".
+        Where the model runs, e.g. "on the GPU, 5.6 GiB of it in RAM".
         """
     @property
     def predicted_decode_tok_s(self, /) -> float: ...
@@ -1833,24 +1812,15 @@ class Selection:
         nobodywho's quality score, 0-100.
         """
     @property
-    def ram_budget_gib(self, /) -> float: ...
-    @property
     def reason(self, /) -> str:
         """
-        Why this model: the budget, the prediction, ties and smarter models that were rejected.
+        Why this model: the budget, the prediction, and the smarter models that were rejected.
         """
     @property
     def speed_guessed(self, /) -> bool:
         """
-        The device's bandwidth is a default because its chip isn't in nobodywho's table.
+        The prediction uses a default bandwidth, because a chip isn't in nobodywho's table.
         """
-    @property
-    def tied_with(self, /) -> list[str]:
-        """
-        As smart within the noise, but slower.
-        """
-    @property
-    def vram_budget_gib(self, /) -> float | None: ...
 
 @final
 class SpeechToText:
@@ -2194,29 +2164,29 @@ def get_cached_models() -> list[tuple[str, int]]:
 def pick_model(
     min_decode_tok_s: float = 5.0,
     min_ctx: int = 4096,
+    max_fraction: float = 0.75,
     max_bytes: int | None = None,
-    max_fraction: float | None = None,
     reserve_bytes: int | None = None,
     use_gpu: bool = True,
     device: Device | None = None,
 ) -> "Selection":
     """
-    Pick the smartest model that meets the constraints on this device (or on `device`).
+    Pick the smartest model that fits the memory budget at `min_ctx` and is predicted to decode
+    at least `min_decode_tok_s`, on this device (or on `device`).
 
-    The budget plans from the device's capacity (total memory minus what the OS uses), not
-    from what is free right now, so the pick is the same on every launch. The memory limits
-    are optional and the strictest applies. On a discrete GPU they limit RAM; VRAM is used up
-    to a small margin.
+    The memory limits apply to RAM, and the strictest wins. They count from the device's total
+    RAM, not from what is free right now, so on a desktop the pick doesn't change with what else
+    is open. A discrete GPU's free VRAM comes on top. The context grows into what is left of the
+    memory the model is in (RAM only up to what is free now); a model that spills from VRAM to
+    RAM keeps `min_ctx`. The predicted speed is for a short context.
 
     Args:
-        min_decode_tok_s: Decode speed the model must reach, in tokens per second. Checked
-            against a conservative prediction (the predicted speed divided by its error margin).
+        min_decode_tok_s: Decode speed the model must reach, in tokens per second.
         min_ctx: The smallest context the app works with. The rest of the budget grows it.
-        max_bytes: The most memory the model may use.
-        max_fraction: The most memory the model may use, as a share of capacity.
-        reserve_bytes: Memory to leave free for other apps. Defaults to 1.5 GiB on desktops
-            (a light browser) and 0 on phones.
-        use_gpu: Consider the GPU. Defaults to True.
+        max_fraction: The most RAM the model may use, as a share of the total.
+        max_bytes: The most RAM the model may use.
+        reserve_bytes: RAM to leave for the OS and other apps.
+        use_gpu: Consider the GPU. Defaults to True. Ignored with `device`.
         device: A `Device` to pick for instead of this one (a what-if).
 
     Returns:
@@ -2224,7 +2194,7 @@ def pick_model(
         `n_ctx=selection.n_ctx`.
 
     Raises:
-        RuntimeError: If no model meets the constraints; the message names the closest miss.
+        RuntimeError: If no model meets the constraints; the message says why each was rejected.
         ValueError: If a constraint is invalid.
     """
 

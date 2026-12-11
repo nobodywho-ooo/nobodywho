@@ -27,17 +27,6 @@ pub(crate) struct SystemMemory {
 }
 
 impl SystemMemory {
-    /// Free memory for model weights, which llama.cpp can split across RAM and VRAM.
-    pub(crate) fn free(self) -> u64 {
-        self.ram.free + self.vram.map_or(0, |vram| vram.free)
-    }
-
-    /// Free memory, leaving a quarter of the total for the OS and other apps.
-    pub(crate) fn usable(self) -> u64 {
-        let total = self.ram.total + self.vram.map_or(0, |vram| vram.total);
-        self.free().min(total * 3 / 4)
-    }
-
     /// The largest context that fits, with what `n_ctx` needs in the tightest pool and its
     /// free bytes. Each layer's KV cache sits with its layer, and llama.cpp's compute buffer
     /// (`compute.0 + compute.1 * n_ctx` bytes) with the output layer.
@@ -224,7 +213,7 @@ fn n_ubatch(has_projection_model: bool) -> u32 {
 
 /// Memory left free on each GPU after the fit, for the compositor, other apps and
 /// driver allocations the dry run can't see.
-const FIT_MARGIN_BYTES: usize = 512 * 1024 * 1024;
+pub(crate) const FIT_MARGIN_BYTES: usize = 512 * 1024 * 1024;
 
 /// Fit GPU offload with llama.cpp's dry run, which counts the context and moves MoE experts to RAM
 /// before whole layers. Returns the fitted params and GPU layers, or `None` if fitting failed.
@@ -483,32 +472,6 @@ mod tests {
     const GIB: u64 = 1024 * 1024 * 1024;
 
     #[test]
-    fn reserves_a_quarter_of_total_memory() {
-        let memory = SystemMemory {
-            ram: Memory {
-                free: 15 * GIB,
-                total: 16 * GIB,
-            },
-            vram: None,
-        };
-        assert_eq!(memory.free(), 15 * GIB);
-        assert_eq!(memory.usable(), 12 * GIB);
-    }
-
-    #[test]
-    fn uses_constrained_available_host_memory() {
-        let memory = SystemMemory {
-            ram: Memory {
-                free: 3 * GIB,
-                total: 16 * GIB,
-            },
-            vram: None,
-        };
-        assert_eq!(memory.free(), 3 * GIB);
-        assert_eq!(memory.usable(), 3 * GIB);
-    }
-
-    #[test]
     fn context_fits_where_its_layers_are() {
         let dedicated = SystemMemory {
             ram: Memory {
@@ -547,21 +510,5 @@ mod tests {
         // On the CPU: RAM.
         assert_eq!(fit(dedicated, 0).0, 31.0 * gib / per_token);
         assert_eq!(fit(shared, 33).0, 29.0 * gib / per_token);
-    }
-
-    #[test]
-    fn adds_discrete_gpu_memory() {
-        let memory = SystemMemory {
-            ram: Memory {
-                free: 6 * GIB,
-                total: 8 * GIB,
-            },
-            vram: Some(Memory {
-                free: 7 * GIB,
-                total: 8 * GIB,
-            }),
-        };
-        assert_eq!(memory.free(), 13 * GIB);
-        assert_eq!(memory.usable(), 12 * GIB);
     }
 }

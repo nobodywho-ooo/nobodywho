@@ -7,7 +7,19 @@ sidebar_position: 1
 As you may have noticed in the [welcome guide](./), every interaction with your LLM starts by instantiating a `Chat` object.
 In the following sections, we talk about which configuration options it has, and when to use them.
 
-You can pass `"auto"` as the model path to select a chat model based on available memory.
+You can pass `"auto"` as the model path to select the smartest chat model that fits this device's memory and is predicted to decode at least 5 tokens per second (or, if none does, a small one).
+To set your own limits, or to see what it would pick on another machine, use `pick_model`:
+
+```python
+from nobodywho import Device, pick_model
+
+GiB = 1024**3
+selection = pick_model(min_decode_tok_s=20, reserve_bytes=4 * GiB, device=Device(16, "metal", gpu_name="Apple M4"))
+print(selection.name, selection.n_ctx, selection.predicted_decode_tok_s)
+print(selection.reason)
+```
+
+Without `device`, it picks for this machine; `selection.load()` then downloads and loads the model, and `n_ctx=selection.n_ctx` gives your chats the context it planned for.
 
 ## Prompts and responses
 
