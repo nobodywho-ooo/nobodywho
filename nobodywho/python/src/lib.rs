@@ -4592,8 +4592,9 @@ impl Selection {
     }
 }
 
-/// Pick the smartest model that fits the memory budget at `min_ctx` and is predicted to decode
-/// at least `min_decode_tok_s`, on this device (or on `device`).
+/// Pick a model for this device (or for `device`): among those that fit the memory budget at
+/// `min_ctx` and are predicted to decode at least `min_decode_tok_s`, the fastest of those within
+/// 2 quality points (our scores' noise) of the smartest.
 ///
 /// The memory limits apply to RAM, and the strictest wins. They count from the device's total
 /// RAM, not from what is free right now, so on a desktop the pick doesn't change with what else
@@ -4618,7 +4619,7 @@ impl Selection {
 ///     RuntimeError: If no model meets the constraints; the message says why each was rejected.
 ///     ValueError: If a constraint is invalid.
 #[pyfunction]
-#[pyo3(signature = (min_decode_tok_s = 5.0, min_ctx = 4096, max_fraction = 0.75, max_bytes = None, reserve_bytes = None, use_gpu = true, device = None) -> "Selection")]
+#[pyo3(signature = (min_decode_tok_s = 20.0, min_ctx = 4096, max_fraction = 0.75, max_bytes = None, reserve_bytes = None, use_gpu = true, device = None) -> "Selection")]
 fn pick_model(
     min_decode_tok_s: f64,
     min_ctx: u32,
