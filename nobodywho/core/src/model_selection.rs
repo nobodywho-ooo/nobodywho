@@ -1,5 +1,6 @@
-//! Automatic model selection: the smartest candidate that fits this device's memory at
-//! `min_ctx` and is predicted to decode at least `min_decode_tok_s`.
+//! Automatic model selection: among the candidates that fit this device's memory at `min_ctx`
+//! and are predicted to decode at least `min_decode_tok_s`, the fastest of the smartest
+//! (quality within noise of the best).
 //!
 //! Memory comes from llama.cpp dry runs and speed from the device's memory bandwidth (see
 //! `candidates`). The memory budget is a share of the device's total RAM, not what happens
@@ -13,7 +14,7 @@ mod device;
 pub use device::{Accelerator, Bandwidth, Device};
 
 use crate::errors::MemoryDetectionError;
-use candidates::{candidates, Budget};
+use candidates::{candidates, Budget, Candidate, Prediction};
 use tracing::{info, warn};
 
 const GIB_F: f64 = (1u64 << 30) as f64;
@@ -37,7 +38,7 @@ impl Default for Constraints {
     fn default() -> Self {
         Constraints {
             min_ctx: crate::memory::FIT_N_CTX,
-            min_decode_tok_s: 5.0,
+            min_decode_tok_s: 20.0,
             // Metal's own limit on the 24 GB Mac mini is 17.8 GiB, about the same.
             max_fraction: 0.75,
             max_bytes: None,
@@ -135,7 +136,11 @@ fn budget(constraints: &Constraints, device: &Device) -> Result<(Budget, String)
     ))
 }
 
-/// Pick the smartest candidate that meets `constraints` on `device`.
+/// Quality differences below this are noise: about the standard error of our scores.
+const QUALITY_TIE: f64 = 2.0;
+
+/// Among the candidates that meet `constraints` on `device`, pick the fastest of those within
+/// `QUALITY_TIE` of the smartest.
 pub fn select_model(
     constraints: &Constraints,
     device: &Device,
@@ -143,53 +148,75 @@ pub fn select_model(
     let (budget, budget_why) = budget(constraints, device)?;
     let min = constraints.min_decode_tok_s;
     let mut rejected = vec![];
+    let mut ties: Vec<(&Candidate, Prediction)> = vec![];
     for c in candidates() {
-        let p = match c.predict(device, &budget, constraints.min_ctx) {
-            Ok(p) => p,
-            Err(why) => {
-                rejected.push(format!("{} ({why})", c.name));
+        if ties
+            .first()
+            .is_some_and(|(best, _)| c.quality < best.quality - QUALITY_TIE)
+        {
+            break;
+        }
+        let why = match c.predict(device, &budget, constraints.min_ctx) {
+            Ok(p) if p.tok_s >= min => {
+                ties.push((c, p));
                 continue;
             }
+            Ok(p) => format!("{:.1} tok/s", p.tok_s),
+            Err(why) => why,
         };
-        if p.tok_s < min {
-            rejected.push(format!("{} ({:.1} tok/s)", c.name, p.tok_s));
-            continue;
+        if ties.is_empty() {
+            rejected.push(format!("{} ({why})", c.name));
         }
-        let placement = if device.accelerator == Accelerator::Cpu {
-            "on the CPU".to_string()
-        } else if p.spill_gib > 0.0 {
-            format!("on the GPU, {:.1} GiB of it in RAM", p.spill_gib)
-        } else {
-            "on the GPU".to_string()
-        };
-        let n_ctx = p.max_ctx.max(constraints.min_ctx);
-        let mut reason = format!(
-            "{}: the smartest model that fits the budget ({budget_why}) at {} tokens and decodes \
-             at >= {min} tok/s. Predicted {:.0} tok/s and {:.1} GiB at that context, {placement}. \
-             Context: {n_ctx}.",
-            c.name, constraints.min_ctx, p.tok_s, p.memory_gib,
-        );
-        if !rejected.is_empty() {
-            reason += &format!(" Smarter but rejected: {}.", rejected.join(", "));
-        }
-        reason += &format!(" Device: {}.", device.summary());
-        return Ok(Selection {
-            name: &c.name,
-            model_path: &c.url,
-            quality: c.quality,
-            n_ctx,
-            predicted_decode_tok_s: p.tok_s,
-            memory_gib: p.memory_gib,
-            placement,
-            speed_guessed: p.guessed,
-            reason,
-        });
     }
-    Err(SelectionError::Infeasible(format!(
-        "budget {budget_why}, at least {min} tok/s: {}. Device: {}",
-        rejected.join(", "),
-        device.summary()
-    )))
+    // On equal speeds, the smartest.
+    let Some((c, p)) = ties
+        .iter()
+        .rev()
+        .max_by(|a, b| a.1.tok_s.total_cmp(&b.1.tok_s))
+    else {
+        return Err(SelectionError::Infeasible(format!(
+            "budget {budget_why}, at least {min} tok/s: {}. Device: {}",
+            rejected.join(", "),
+            device.summary()
+        )));
+    };
+    let placement = if device.accelerator == Accelerator::Cpu {
+        "on the CPU".to_string()
+    } else if p.spill_gib > 0.0 {
+        format!("on the GPU, {:.1} GiB of it in RAM", p.spill_gib)
+    } else {
+        "on the GPU".to_string()
+    };
+    let n_ctx = p.max_ctx.max(constraints.min_ctx);
+    let mut reason = format!(
+        "{}: the fastest model within {QUALITY_TIE} quality points of the smartest that fits the \
+         budget ({budget_why}) at {} tokens and decodes at >= {min} tok/s. Predicted {:.0} tok/s \
+         and {:.1} GiB at that context, {placement}. Context: {n_ctx}.",
+        c.name, constraints.min_ctx, p.tok_s, p.memory_gib,
+    );
+    let slower: Vec<_> = ties
+        .iter()
+        .filter(|(other, _)| other.name != c.name)
+        .map(|(other, q)| format!("{} ({:.0} tok/s)", other.name, q.tok_s))
+        .collect();
+    if !slower.is_empty() {
+        reason += &format!(" As smart but slower: {}.", slower.join(", "));
+    }
+    if !rejected.is_empty() {
+        reason += &format!(" Smarter but rejected: {}.", rejected.join(", "));
+    }
+    reason += &format!(" Device: {}.", device.summary());
+    Ok(Selection {
+        name: &c.name,
+        model_path: &c.url,
+        quality: c.quality,
+        n_ctx,
+        predicted_decode_tok_s: p.tok_s,
+        memory_gib: p.memory_gib,
+        placement,
+        speed_guessed: p.guessed,
+        reason,
+    })
 }
 
 /// Detect this device and pick a model for it.
@@ -271,12 +298,14 @@ mod tests {
     fn picks_for_some_devices() {
         let d = Constraints::default();
         let cases = [
+            (mac("Apple A18 Pro", 8.0), "Bonsai-4B-Q1_0"),
             (
-                mac("Apple A18 Pro", 8.0),
+                mac("Apple M4", 16.0),
                 "Qwen_Qwen3.5-4B-Q4_K_M-vendor-sampling",
             ),
-            (mac("Apple M4", 16.0), "gemma-4-12b-it-Q4_K_M"),
-            (mac("Apple M4 Pro", 24.0), "Qwen3.8-27B-UD-IQ3_XXS"),
+            (mac("Apple M4 Pro", 24.0), "Qwen3.6-35B-A3B-UD-IQ3_XXS"),
+            // The 27B reaches the floor too, but the as-smart 35B-A3B is five times faster.
+            (mac("Apple M3 Ultra", 96.0), "Qwen3.6-35B-A3B-UD-IQ3_XXS"),
             (
                 pc(
                     Accelerator::IntegratedGpu,
@@ -285,7 +314,7 @@ mod tests {
                     16.0,
                     0.0,
                 ),
-                "Qwen3.5-9B-Q4_K_M",
+                "Qwen_Qwen3.5-2B-Q4_K_M-vendor-sampling",
             ),
             (
                 pc(Accelerator::DiscreteGpu, Some(RTX5070), RYZEN, 30.0, 7.5),
