@@ -173,15 +173,21 @@ pub(crate) fn detect_memory(use_gpu: bool) -> Result<SystemMemory, MemoryDetecti
     })
 }
 
-/// The VRAM of all discrete GPUs, or `None` if device memory is host memory.
-fn detect_vram(use_gpu: bool) -> Option<Memory> {
+/// The GPUs with their own VRAM, which llama.cpp splits the layers across.
+pub(crate) fn discrete_gpus() -> impl Iterator<Item = llama_cpp_2::LlamaBackendDevice> {
     // Integrated GPUs share RAM, and so does Apple silicon's Metal device, which reports `Gpu`.
     let apple_silicon = cfg!(all(target_vendor = "apple", target_arch = "aarch64"));
-    if !use_gpu || apple_silicon {
+    usable_gpus(backend_devices()).filter(move |d| {
+        !apple_silicon && matches!(d.device_type, llama_cpp_2::LlamaBackendDeviceType::Gpu)
+    })
+}
+
+/// The VRAM of all discrete GPUs, or `None` if device memory is host memory.
+fn detect_vram(use_gpu: bool) -> Option<Memory> {
+    if !use_gpu {
         return None;
     }
-    usable_gpus(backend_devices())
-        .filter(|d| matches!(d.device_type, llama_cpp_2::LlamaBackendDeviceType::Gpu))
+    discrete_gpus()
         .map(|gpu| Memory {
             free: device_free(&gpu),
             total: gpu.memory_total as u64,
