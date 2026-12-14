@@ -10,7 +10,7 @@ set -e
 #   --skip-build          reuse existing cargo artifacts, don't rebuild
 #   --with-x86_64-macos   also build the Intel macOS slice (needs an ONNX Runtime build)
 #   --with-x86_64-ios     also build the Intel iOS simulator slice
-#   --output-dir DIR      output location (default: macos/Frameworks)
+#   --output-dir DIR      output location (default: darwin/Frameworks)
 #
 # Heavily vibe-coded.
 
@@ -19,7 +19,7 @@ FLUTTER_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 NOBODYWHO_DIR="$(cd "$FLUTTER_DIR/.." && pwd)"
 TARGET_DIR="$NOBODYWHO_DIR/target"
 WORK_DIR="$TARGET_DIR/xcframework/work"
-OUTPUT_DIR="$FLUTTER_DIR/nobodywho/macos/Frameworks"
+OUTPUT_DIR="$FLUTTER_DIR/nobodywho/darwin/Frameworks"
 
 PROFILE=debug
 SKIP_BUILD=false

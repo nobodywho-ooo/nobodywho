@@ -72,8 +72,6 @@ class Config {
     required this.buildType,
     required this.cacheDir,
   });
-
-  bool get isApplePlatform => platform == 'ios' || platform == 'macos';
 }
 
 Config parseArguments(List<String> args) {
@@ -116,7 +114,7 @@ Config parseArguments(List<String> args) {
   }
 
   // Arch is not required for iOS/macOS (they use xcframework)
-  if (platform != 'ios' && platform != 'macos' && arch == null) {
+  if (platform != 'darwin' && arch == null) {
     throw ArgumentError('Missing required argument: --arch (required for $platform)');
   }
 
@@ -156,7 +154,7 @@ Future<String> resolveBinary(Config config) async {
 }
 
 String? checkEnvironmentOverride(Config config) {
-  if (config.isApplePlatform) {
+  if (config.platform == 'darwin') {
     // For iOS/macOS, check for xcframework path
     final xcframeworkPath = Platform.environment['NOBODYWHO_FLUTTER_XCFRAMEWORK_PATH'];
     if (xcframeworkPath != null && xcframeworkPath.isNotEmpty) {
@@ -196,7 +194,7 @@ String? checkLocalBuild(Config config) {
   final flutterDir = pluginDir.parent; // flutter/
   final nobodywhoDir = flutterDir.parent; // nobodywho/
 
-  if (config.isApplePlatform) {
+  if (config.platform == 'darwin') {
     // scripts/build_darwin.sh places a locally built xcframework here.
     final xcframeworkPath = '${pluginDir.path}/darwin/Frameworks/nobodywho_flutter.xcframework';
     if (Directory(xcframeworkPath).existsSync()) {
@@ -232,7 +230,7 @@ String? checkCachedDownload(Config config) {
   final version = getVersion();
   final cacheBasePath = '${config.cacheDir}/nobodywho/$version';
 
-  if (config.isApplePlatform) {
+  if (config.platform == 'darwin') {
     // Check for cached xcframework
     final xcframeworkPath = '$cacheBasePath/xcframework/nobodywho_flutter.xcframework';
     final xcframeworkDir = Directory(xcframeworkPath);
@@ -262,7 +260,7 @@ String? checkCachedDownload(Config config) {
 Future<String> downloadFromGitHub(Config config) async {
   final version = getVersion();
 
-  if (config.isApplePlatform && config.buildType == 'debug') {
+  if (config.platform == 'darwin' && config.buildType == 'debug') {
     throw Exception(
       'Debug builds for iOS/macOS are not provided in releases.\n'
       'Run scripts/build_darwin.sh to build one locally, or set\n'
@@ -272,7 +270,7 @@ Future<String> downloadFromGitHub(Config config) async {
 
   stderr.writeln('Downloading from GitHub releases (version: $version)...');
 
-  if (config.isApplePlatform) {
+  if (config.platform == 'darwin') {
     return await downloadXCFramework(config, version);
   } else {
     return await downloadLibrary(config, version);

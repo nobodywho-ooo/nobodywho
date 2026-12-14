@@ -13,11 +13,11 @@ script_path = File.join(__dir__, '..', 'tool', 'resolve_binary.dart')
 cache_dir = File.join(__dir__, '..', '.dart_tool', 'nobodywho_cache')
 
 # Run the Dart script to resolve the xcframework path
-resolve_output = `dart run "#{script_path}" --platform=ios --build-type=release --cache-dir="#{cache_dir}" 2>&1`
+resolve_output = `dart run "#{script_path}" --platform=darwin --build-type=release --cache-dir="#{cache_dir}" 2>&1`
 resolve_status = $?.exitstatus
 
 if resolve_status != 0
-  raise "Error: Failed to resolve NobodyWho xcframework for iOS:\n#{resolve_output}\n" \
+  raise "Error: Failed to resolve NobodyWho xcframework:\n#{resolve_output}\n" \
         "You can manually set NOBODYWHO_FLUTTER_XCFRAMEWORK_PATH to point to your xcframework."
 end
 
@@ -67,9 +67,12 @@ Flutter FFI plugin for NobodyWho - local LLM inference with tool calling, embedd
   # see https://developer.apple.com/documentation/bundleresources/privacy_manifest_files
   # s.resource_bundles = {'nobodywho_privacy' => ['Resources/PrivacyInfo.xcprivacy']}
 
-  s.dependency 'Flutter'
+  s.ios.dependency 'Flutter'
+  s.osx.dependency 'FlutterMacOS'
 
-  s.platform = :ios, '13.0'
+  s.ios.deployment_target = '18.5'
+  s.osx.deployment_target = '11.0'
+
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',
     'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'i386 x86_64'
