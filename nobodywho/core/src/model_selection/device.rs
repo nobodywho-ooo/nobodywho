@@ -103,10 +103,7 @@ impl Device {
         );
         device.ram_free = memory.ram.free;
         if accelerator == Accelerator::DiscreteGpu {
-            device.discrete_gpus =
-                memory::usable_gpus(llama_cpp_2::list_llama_ggml_backend_devices())
-                    .filter(|d| matches!(d.device_type, DeviceType::Gpu))
-                    .count() as u64;
+            device.discrete_gpus = memory::discrete_gpus().count() as u64;
         }
         // A GPU that shares the RAM may only use part of it (Metal's working-set limit), and a
         // phone gives the app what it has free.
