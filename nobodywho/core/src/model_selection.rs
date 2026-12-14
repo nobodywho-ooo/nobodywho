@@ -1,12 +1,5 @@
-//! Automatic model selection: among the candidates that fit this device's memory at `min_ctx`
-//! and are predicted to decode at least `min_decode_tok_s`, the fastest of the smartest
-//! (quality within noise of the best).
-//!
-//! Memory comes from llama.cpp dry runs and speed from the device's memory bandwidth (see
-//! `candidates`). The memory budget is a share of the device's total RAM, not what happens
-//! to be free, so on a desktop the pick doesn't change with what else is open. On a discrete
-//! GPU it adds the VRAM that is free now. The context grows into what's left of the pool the
-//! model is in (RAM up to what's free now, or VRAM); a model that spills keeps `min_ctx`.
+//! Automatic model selection: the fastest of the smartest candidates that fit the memory budget
+//! at `min_ctx` and are predicted to decode at least `min_decode_tok_s`.
 
 mod candidates;
 mod device;
@@ -14,24 +7,28 @@ mod device;
 pub use device::{Accelerator, Bandwidth, Device};
 
 use crate::errors::MemoryDetectionError;
+use crate::memory::OffloadFit;
 use candidates::{Budget, Candidate, Prediction, candidates};
 use tracing::{info, warn};
 
 const GIB_F: f64 = (1u64 << 30) as f64;
 
-/// What the app needs. All memory limits apply to RAM; the strictest wins.
+/// Without an OS or driver limit (on a CPU, or a discrete GPU's host RAM), the model may use
+/// this share of the RAM by default.
+const DEFAULT_RAM_SHARE: f64 = 0.8;
+
+/// What the app needs.
 #[derive(Clone, Debug)]
 pub struct Constraints {
     /// The smallest context the app can work with. Memory left in the budget grows it.
     pub min_ctx: u32,
     /// Decode speed the model must reach, in tokens per second.
     pub min_decode_tok_s: f64,
-    /// The most RAM the model may use, as a share of the total.
-    pub max_fraction: f64,
-    /// The most RAM the model may use.
-    pub max_bytes: Option<u64>,
-    /// RAM to leave for the OS and other apps.
+    /// RAM to leave for the OS and other apps; the device's own limit (e.g. Metal's working set)
+    /// still applies. By default that limit alone, or without one a fifth of the RAM.
     pub reserve_bytes: Option<u64>,
+    /// VRAM to leave free on the discrete GPUs, in total, on top of the margin loading keeps.
+    pub vram_reserve_bytes: u64,
 }
 
 impl Default for Constraints {
@@ -39,10 +36,8 @@ impl Default for Constraints {
         Constraints {
             min_ctx: crate::memory::FIT_N_CTX,
             min_decode_tok_s: 20.0,
-            // Metal's own limit on the 24 GB Mac mini is 17.8 GiB, about the same.
-            max_fraction: 0.75,
-            max_bytes: None,
             reserve_bytes: None,
+            vram_reserve_bytes: 0,
         }
     }
 }
@@ -65,6 +60,18 @@ pub struct Selection {
     /// The prediction uses a default bandwidth, because a chip isn't in our table.
     pub speed_guessed: bool,
     pub reason: String,
+    /// The constraint's VRAM reserve, on a discrete GPU.
+    pub vram_reserve_bytes: u64,
+}
+
+impl Selection {
+    /// What to fit the GPU offload for: pass it to `llm::get_model_fitted`.
+    pub fn fit(&self) -> OffloadFit {
+        OffloadFit {
+            n_ctx: self.n_ctx,
+            vram_reserve_bytes: self.vram_reserve_bytes,
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -77,7 +84,8 @@ pub enum SelectionError {
     Infeasible(String),
 }
 
-/// The memory the model may use, and how it came about.
+/// The memory the model may use, and how it came about. RAM counts from the total, not what's
+/// free, so the pick doesn't change with what else is open; VRAM is what's free now.
 fn budget(constraints: &Constraints, device: &Device) -> Result<(Budget, String), SelectionError> {
     let c = constraints;
     if c.min_ctx == 0 {
@@ -91,38 +99,41 @@ fn budget(constraints: &Constraints, device: &Device) -> Result<(Budget, String)
             c.min_decode_tok_s
         )));
     }
-    if !(c.max_fraction > 0.0 && c.max_fraction <= 1.0) {
-        return Err(SelectionError::InvalidConstraint(format!(
-            "max_fraction must be in (0, 1], got {}",
-            c.max_fraction
-        )));
-    }
     let gib = |b: u64| b as f64 / GIB_F;
     let total = gib(device.ram_total);
-    let limits = [
-        Some((
-            c.max_fraction * total,
-            format!("{} of {total:.1} GiB", c.max_fraction),
-        )),
-        c.reserve_bytes.map(|r| {
+    let reserve = c
+        .reserve_bytes
+        .map(|r| {
             (
                 total - gib(r),
                 format!("{total:.1} GiB - {:.1} reserved", gib(r)),
             )
-        }),
-        c.max_bytes.map(|b| (gib(b), "max_bytes".to_string())),
-        device
-            .ram_cap
-            .map(|b| (gib(b), "the device's limit".to_string())),
-    ];
-    let (ram, why) = limits
+        })
+        .or_else(|| {
+            device.ram_cap.is_none().then(|| {
+                let share = DEFAULT_RAM_SHARE;
+                (share * total, format!("{share} of {total:.1} GiB"))
+            })
+        });
+    // Loading leaves a margin on each GPU (`memory::fit_gpu_offload`), a shared one included.
+    let margin = |gpus: u64| gpus.saturating_mul(crate::memory::FIT_MARGIN_BYTES as u64);
+    let shared_gpu = matches!(
+        device.accelerator,
+        Accelerator::Metal | Accelerator::IntegratedGpu
+    );
+    let cap = device.ram_cap.map(|b| {
+        let usable = b.saturating_sub(margin(u64::from(shared_gpu)));
+        (gib(usable), "the device's limit".to_string())
+    });
+    let (ram, why) = [reserve, cap]
         .into_iter()
         .flatten()
         .min_by(|a, b| a.0.total_cmp(&b.0))
-        .expect("max_fraction always applies");
+        .expect("a reserve applies when the device has no limit");
     let ram = ram.max(0.0);
     let mut explanation = format!("{ram:.1} GiB RAM ({why})");
-    let vram = gib(device.vram_free);
+    let vram_kept = margin(device.discrete_gpus).saturating_add(c.vram_reserve_bytes);
+    let vram = gib(device.vram_free.saturating_sub(vram_kept));
     if device.accelerator == Accelerator::DiscreteGpu {
         explanation = format!("{vram:.1} GiB free VRAM + {explanation}");
     }
@@ -216,6 +227,12 @@ pub fn select_model(
         placement,
         speed_guessed: p.guessed,
         reason,
+        // Only a discrete GPU's VRAM is apart from the RAM budget.
+        vram_reserve_bytes: if device.accelerator == Accelerator::DiscreteGpu {
+            constraints.vram_reserve_bytes
+        } else {
+            0
+        },
     })
 }
 
@@ -235,16 +252,22 @@ pub fn select_model_here(
     Ok(selection)
 }
 
-/// `"auto"`: the selection with default constraints. If no candidate meets them, the least
-/// smart one, which is among the smallest and fastest.
+/// `"auto"`: the selection for `fit`'s context and VRAM reserve. If no candidate meets them, the
+/// least smart one, which is among the smallest and fastest.
 pub(crate) fn resolve_model_path(
     model_path: &str,
     use_gpu: bool,
+    fit: OffloadFit,
 ) -> Result<&str, MemoryDetectionError> {
     if model_path != "auto" {
         return Ok(model_path);
     }
-    match select_model_here(&Constraints::default(), use_gpu) {
+    let constraints = Constraints {
+        min_ctx: fit.n_ctx,
+        vram_reserve_bytes: fit.vram_reserve_bytes,
+        ..Constraints::default()
+    };
+    match select_model_here(&constraints, use_gpu) {
         Ok(selection) => Ok(selection.model_path),
         Err(SelectionError::MemoryDetection(e)) => Err(e),
         Err(e) => {
@@ -289,9 +312,7 @@ mod tests {
     const RTX5070: &str = "NVIDIA GeForce RTX 5070 Laptop GPU";
 
     fn pick(device: &Device, constraints: &Constraints) -> Selection {
-        let s = select_model(constraints, device).unwrap();
-        eprintln!("{}\n", s.reason);
-        s
+        select_model(constraints, device).unwrap()
     }
 
     #[test]
@@ -342,29 +363,53 @@ mod tests {
     }
 
     #[test]
-    fn the_strictest_memory_limit_wins() {
-        let m = mac("Apple M4 Pro", 24.0);
-        let reserve = Constraints {
-            reserve_bytes: Some(gib(16.0)),
-            ..Constraints::default()
+    fn a_reserve_shrinks_the_budget_but_not_past_the_device_limit() {
+        let mut m = mac("Apple M4 Pro", 24.0);
+        let default = Constraints::default();
+        assert!(pick(&m, &default).reason.contains("0.8 of 24.0 GiB"));
+        m.ram_cap = Some(gib(17.76)); // Metal's limit on the 24 GB Mac mini, less the load margin
+        let s = pick(&m, &default);
+        assert!(
+            s.reason.contains("17.3 GiB RAM (the device's limit)"),
+            "{}",
+            s.reason
+        );
+        let reserve = |gb| Constraints {
+            reserve_bytes: Some(gib(gb)),
+            ..default.clone()
         };
-        let both = Constraints {
-            max_bytes: Some(gib(4.0)),
-            ..reserve.clone()
-        };
-        assert!(pick(&m, &reserve).memory_gib <= 8.0);
-        assert!(pick(&m, &both).memory_gib <= 4.0);
+        assert!(pick(&m, &reserve(16.0)).memory_gib <= 8.0);
+        assert!(
+            pick(&m, &reserve(0.0))
+                .reason
+                .contains("the device's limit")
+        );
     }
 
     #[test]
-    fn ram_limits_leave_vram_alone() {
+    fn the_ram_and_vram_reserves_apply_to_their_own_memory() {
         let laptop = pc(Accelerator::DiscreteGpu, Some(RTX5070), RYZEN, 30.0, 7.5);
-        let tight = Constraints {
-            max_bytes: Some(gib(0.5)),
+        let no_ram = Constraints {
+            reserve_bytes: Some(gib(30.0)),
             ..Constraints::default()
         };
-        let s = pick(&laptop, &tight);
-        assert!(s.memory_gib > 0.5 && s.memory_gib <= 7.5);
+        let s = pick(&laptop, &no_ram);
+        assert!(s.reason.contains("7.0 GiB free VRAM"), "{}", s.reason);
+        assert_eq!(s.placement, "on the GPU");
+        let s = pick(
+            &laptop,
+            &Constraints {
+                vram_reserve_bytes: gib(3.0),
+                ..no_ram
+            },
+        );
+        assert!(s.reason.contains("4.0 GiB free VRAM"), "{}", s.reason);
+        assert_eq!(s.vram_reserve_bytes, gib(3.0));
+        let shared = Constraints {
+            vram_reserve_bytes: gib(3.0),
+            ..Constraints::default()
+        };
+        assert_eq!(pick(&mac("Apple M4", 16.0), &shared).vram_reserve_bytes, 0);
     }
 
     #[test]
@@ -393,7 +438,7 @@ mod tests {
             8.0,
         );
         let no_spill = Constraints {
-            max_bytes: Some(0),
+            reserve_bytes: Some(gib(16.0)),
             ..Constraints::default()
         };
         assert!(pick(&in_vram, &Constraints::default()).speed_guessed);
@@ -407,7 +452,7 @@ mod tests {
             min_ctx: 65536,
             ..Constraints::default()
         };
-        assert!(pick(&m, &long).n_ctx <= 262144);
+        assert!(pick(&m, &long).n_ctx >= 65536);
         assert!(
             select_model(
                 &Constraints {

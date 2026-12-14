@@ -1,18 +1,14 @@
-//! The candidate table, and each candidate's memory and decode speed on a device.
-//!
-//! Decoding reads the weights once per token, so it is limited by memory bandwidth:
-//! tok/s = efficiency * bandwidth / GB read per token, with one term per memory pool when a
-//! model spills from VRAM to RAM. The KV cache's reads aren't counted: the speed is for a short
-//! context, and slows as it fills.
+//! Each candidate's memory and decode speed on a device. Decoding is bandwidth-bound: tok/s =
+//! efficiency * bandwidth / GB read per token, per memory pool, at a short context.
+
+use super::device::{Accelerator, Device};
+use serde::Deserialize;
+use std::sync::OnceLock;
 
 /// The share of the bandwidth decoding reaches: about the lowest quarter of public llama.cpp
 /// results on GPUs (Metal, CUDA, Vulkan alike), and below most CPUs not on a power-saving profile.
 const GPU_EFFICIENCY: f64 = 0.6;
 const CPU_EFFICIENCY: f64 = 0.5;
-
-use super::device::{Accelerator, Device};
-use serde::Deserialize;
-use std::sync::OnceLock;
 
 /// Memory in GiB at `n_ctx` tokens: `fixed_gib + per_1k_ctx_gib * n_ctx / 1024`.
 #[derive(Clone, Copy, Debug, Deserialize)]

@@ -7,7 +7,7 @@ sidebar_position: 1
 As you may have noticed in the [welcome guide](./), every interaction with your LLM starts by instantiating a `Chat` object.
 In the following sections, we talk about which configuration options it has, and when to use them.
 
-You can pass `"auto"` as the model path to select the smartest chat model that fits this device's memory and is predicted to decode at least 20 tokens per second (the fastest, when several are about as smart) (or, if none does, a small one).
+You can pass `"auto"` as the model path to select the smartest chat model that fits this device's memory and is predicted to decode at least 20 tokens per second, the fastest among about equally smart ones, or a small one if none qualifies.
 To set your own limits, or to see what it would pick on another machine, use `pick_model`:
 
 ```python

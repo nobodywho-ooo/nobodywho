@@ -218,9 +218,26 @@ fn read_gguf_model_info(path: &Path) -> Option<GgufModelInfo> {
     })
 }
 
-/// Context size the GPU offload is fitted for. A `Model` is loaded before any context
+/// Context size the GPU offload is fitted for by default. A `Model` is loaded before any context
 /// exists, so we size for the default chat context (`ChatConfig::n_ctx`).
 pub(crate) const FIT_N_CTX: u32 = 4096;
+
+/// What the GPU offload leaves room for: a chat's context, and VRAM the app keeps for itself.
+#[derive(Clone, Copy, Debug)]
+pub struct OffloadFit {
+    pub n_ctx: u32,
+    /// Kept free on the first GPU, on top of `FIT_MARGIN_BYTES` on each.
+    pub vram_reserve_bytes: u64,
+}
+
+impl Default for OffloadFit {
+    fn default() -> Self {
+        OffloadFit {
+            n_ctx: FIT_N_CTX,
+            vram_reserve_bytes: 0,
+        }
+    }
+}
 
 /// Microbatch size of a chat context; projection models need bigger ones for images.
 fn n_ubatch(has_projection_model: bool) -> u32 {
@@ -238,6 +255,7 @@ pub(crate) fn fit_gpu_offload(
     model_path: &Path,
     mmproj_path: Option<&Path>,
     draft_path: Option<&Path>,
+    fit: OffloadFit,
 ) -> Option<(Pin<Box<LlamaModelParams>>, u32)> {
     let Some(path) = model_path
         .to_str()
@@ -260,13 +278,16 @@ pub(crate) fn fit_gpu_offload(
     // a separate draft model split across all of them.
     let draft_bytes = draft_path.map_or(0, |path| file_size("MTP draft", path));
     let mut margins = vec![FIT_MARGIN_BYTES + draft_bytes; llama_cpp_2::max_devices()];
-    margins[0] += mmproj_path.map_or(0, |path| file_size("mmproj", path));
+    // The app's VRAM reserve, like the mmproj, is kept on the first GPU.
+    margins[0] = margins[0]
+        .saturating_add(mmproj_path.map_or(0, |path| file_size("mmproj", path)))
+        .saturating_add(usize::try_from(fit.vram_reserve_bytes).unwrap_or(usize::MAX));
     // Mirror the context a default Chat creates (see `InferenceEngine::new`). Chats keep only
     // the sliding window of SWA layers; llama.cpp ignores this for models without them.
     let mut cparams = llama_cpp_2::context::params::LlamaContextParams::default()
         .with_swa_full(false)
-        .with_n_ctx(std::num::NonZero::new(FIT_N_CTX))
-        .with_n_batch(FIT_N_CTX)
+        .with_n_ctx(std::num::NonZero::new(fit.n_ctx))
+        .with_n_batch(fit.n_ctx)
         .with_n_ubatch(n_ubatch(mmproj_path.is_some()));
     let mut params = Box::pin(params);
     {
@@ -279,7 +300,7 @@ pub(crate) fn fit_gpu_offload(
             &path,
             &mut cparams,
             &mut margins,
-            FIT_N_CTX,
+            fit.n_ctx,
             4, // GGML_LOG_LEVEL_ERROR
         );
         if let Err(e) = fitted {
@@ -297,7 +318,7 @@ pub(crate) fn fit_gpu_offload(
         gpu_layers,
         n_layers,
         cpu_overrides = cpu_overrides.len(),
-        n_ctx = FIT_N_CTX,
+        n_ctx = fit.n_ctx,
         "Fitted GPU offload with llama.cpp's dry run"
     );
     debug!(?cpu_overrides, "Tensors the fit keeps in RAM");

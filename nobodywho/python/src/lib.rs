@@ -177,6 +177,32 @@ fn resolve_on_download_progress(
     }) as nobodywho::llm::DownloadProgressCallback))
 }
 
+impl Model {
+    fn load(
+        model_path: &str,
+        use_gpu_if_available: bool,
+        mmproj_path: Option<&str>,
+        draft_path: Option<&str>,
+        on_download_progress: Option<Py<PyAny>>,
+        fit: nobodywho::memory::OffloadFit,
+    ) -> PyResult<Self> {
+        let download = PythonDownloadContext::new();
+        let progress = download.resolve_progress(on_download_progress)?;
+        let model = download.finish(nobodywho::llm::get_model_fitted(
+            model_path,
+            use_gpu_if_available,
+            mmproj_path,
+            draft_path,
+            progress,
+            Some(download.cancellation_callback()),
+            fit,
+        ))?;
+        Ok(Self {
+            model: Arc::new(model),
+        })
+    }
+}
+
 #[pymethods]
 impl Model {
     /// Create a new Model from a GGUF file.
@@ -230,19 +256,14 @@ impl Model {
                 })
             })
             .transpose()?;
-        let download = PythonDownloadContext::new();
-        let progress = download.resolve_progress(on_download_progress)?;
-        let model = download.finish(nobodywho::llm::get_model_cancellable(
+        Self::load(
             path_str,
             use_gpu_if_available,
             mmproj_str,
             draft_str,
-            progress,
-            Some(download.cancellation_callback()),
-        ))?;
-        Ok(Self {
-            model: Arc::new(model),
-        })
+            on_download_progress,
+            Default::default(),
+        )
     }
 
     /// Asynchronously load a model from a GGUF file.
@@ -4480,14 +4501,16 @@ impl Tool {
 /// what-if (`Device(...)`), with memory bandwidths from nobodywho's chip table.
 ///
 /// Args:
-///     ram_gb: Total RAM in GiB.
+///     ram_gib: Total RAM in GiB.
 ///     accelerator: What runs the model: "metal" (Apple silicon), "discrete_gpu",
 ///         "integrated_gpu" or "cpu".
 ///     gpu_name: The GPU's name as llama.cpp reports it, e.g. "NVIDIA GeForce RTX 4060 Laptop GPU"
 ///         or "Apple M4". Used to look up its memory bandwidth.
 ///     cpu_name: The CPU's name, e.g. "AMD Ryzen AI 7 350". Used to look up the RAM's bandwidth.
-///     vram_gb: A discrete GPU's free VRAM in GiB, less the 0.5 GiB llama.cpp keeps free on
-///         each GPU (`detect_device()` subtracts it). Ignored for other accelerators.
+///     vram_gib: A discrete GPU's free VRAM in GiB. Ignored for other accelerators.
+///     gpu_memory_gib: For "metal" or "integrated_gpu", the RAM in GiB the GPU may use, e.g. Metal's
+///         `recommendedMaxWorkingSetSize` (`detect_device()` reads it). Without it, the model may
+///         use 80% of the RAM.
 #[pyclass(from_py_object)]
 #[derive(Clone)]
 pub struct Device {
@@ -4497,13 +4520,14 @@ pub struct Device {
 #[pymethods]
 impl Device {
     #[new]
-    #[pyo3(signature = (ram_gb, accelerator = "cpu", gpu_name = None, cpu_name = "unknown CPU", vram_gb = 0.0))]
+    #[pyo3(signature = (ram_gib, accelerator = "cpu", gpu_name = None, cpu_name = "unknown CPU", vram_gib = 0.0, gpu_memory_gib = None))]
     fn new(
-        ram_gb: f64,
+        ram_gib: f64,
         accelerator: &str,
         gpu_name: Option<String>,
         cpu_name: &str,
-        vram_gb: f64,
+        vram_gib: f64,
+        gpu_memory_gib: Option<f64>,
     ) -> PyResult<Self> {
         use nobodywho::model_selection::Accelerator;
         let accelerator = match accelerator {
@@ -4518,15 +4542,17 @@ impl Device {
             }
         };
         let gib = |g: f64| (g * (1u64 << 30) as f64) as u64;
-        Ok(Self {
-            inner: nobodywho::model_selection::Device::describe(
-                accelerator,
-                gpu_name,
-                cpu_name.to_string(),
-                gib(ram_gb),
-                gib(vram_gb),
-            ),
-        })
+        let mut inner = nobodywho::model_selection::Device::describe(
+            accelerator,
+            gpu_name,
+            cpu_name.to_string(),
+            gib(ram_gib),
+            gib(vram_gib),
+        );
+        if matches!(accelerator, Accelerator::Metal | Accelerator::IntegratedGpu) {
+            inner.ram_cap = gpu_memory_gib.map(gib);
+        }
+        Ok(Self { inner })
     }
 
     fn __repr__(&self) -> String {
@@ -4564,23 +4590,29 @@ pub struct Selection {
     pub speed_guessed: bool,
     /// Why this model: the budget, the prediction, and the smarter models that were rejected.
     pub reason: String,
+    /// VRAM `load()` leaves free, beyond its usual margin.
+    pub vram_reserve_bytes: u64,
 }
 
 #[pymethods]
 impl Selection {
-    /// Load the selected model (downloading it on first use).
+    /// Load the selected model (downloading it on first use), with room on the GPU for `n_ctx`.
     #[pyo3(signature = (use_gpu_if_available = true, on_download_progress: "typing.Callable[[int, int], None] | None" = None) -> "Model")]
     fn load(
         &self,
         use_gpu_if_available: bool,
         on_download_progress: Option<Py<PyAny>>,
     ) -> PyResult<Model> {
-        Model::new(
-            std::path::PathBuf::from(&self.model_path),
+        Model::load(
+            &self.model_path,
             use_gpu_if_available,
             None,
             None,
             on_download_progress,
+            nobodywho::memory::OffloadFit {
+                n_ctx: self.n_ctx,
+                vram_reserve_bytes: self.vram_reserve_bytes,
+            },
         )
     }
 
@@ -4596,18 +4628,20 @@ impl Selection {
 /// `min_ctx` and are predicted to decode at least `min_decode_tok_s`, the fastest of those within
 /// 2 quality points (our scores' noise) of the smartest.
 ///
-/// The memory limits apply to RAM, and the strictest wins. They count from the device's total
-/// RAM, not from what is free right now, so on a desktop the pick doesn't change with what else
-/// is open. A discrete GPU's free VRAM comes on top. The context grows into what is left of the
-/// memory the model is in (RAM only up to what is free now); a model that spills from VRAM to
-/// RAM keeps `min_ctx`. The predicted speed is for a short context.
+/// The RAM budget counts from the device's total RAM, not from what is free right now, so on a
+/// desktop the pick doesn't change with what else is open. A discrete GPU's free VRAM comes on
+/// top. The context grows into what is left of the memory the model is in (RAM only up to what
+/// is free now); a model that spills from VRAM to RAM keeps `min_ctx`. The predicted speed is
+/// for a short context.
 ///
 /// Args:
 ///     min_decode_tok_s: Decode speed the model must reach, in tokens per second.
 ///     min_ctx: The smallest context the app works with. The rest of the budget grows it.
-///     max_fraction: The most RAM the model may use, as a share of the total.
-///     max_bytes: The most RAM the model may use.
-///     reserve_bytes: RAM to leave for the OS and other apps.
+///     reserve_bytes: RAM to leave for the OS and other apps; the device's own limit (on a Mac,
+///         Metal's working-set limit) still applies. By default that limit alone, or without one
+///         a fifth of the RAM.
+///     vram_reserve_bytes: VRAM to leave free on a discrete GPU, e.g. for a game's rendering,
+///         beyond the 0.5 GiB per GPU loading keeps. `selection.load()` keeps it too.
 ///     use_gpu: Consider the GPU. Defaults to True. Ignored with `device`.
 ///     device: A `Device` to pick for instead of this one (a what-if).
 ///
@@ -4619,13 +4653,12 @@ impl Selection {
 ///     RuntimeError: If no model meets the constraints; the message says why each was rejected.
 ///     ValueError: If a constraint is invalid.
 #[pyfunction]
-#[pyo3(signature = (min_decode_tok_s = 20.0, min_ctx = 4096, max_fraction = 0.75, max_bytes = None, reserve_bytes = None, use_gpu = true, device = None) -> "Selection")]
+#[pyo3(signature = (min_decode_tok_s = 20.0, min_ctx = 4096, reserve_bytes = None, vram_reserve_bytes = 0, use_gpu = true, device = None) -> "Selection")]
 fn pick_model(
     min_decode_tok_s: f64,
     min_ctx: u32,
-    max_fraction: f64,
-    max_bytes: Option<u64>,
     reserve_bytes: Option<u64>,
+    vram_reserve_bytes: u64,
     use_gpu: bool,
     device: Option<Device>,
 ) -> PyResult<Selection> {
@@ -4633,9 +4666,8 @@ fn pick_model(
     let constraints = ms::Constraints {
         min_ctx,
         min_decode_tok_s,
-        max_fraction,
-        max_bytes,
         reserve_bytes,
+        vram_reserve_bytes,
     };
     let result = match device {
         Some(d) => ms::select_model(&constraints, &d.inner),
@@ -4657,6 +4689,7 @@ fn pick_model(
         placement: s.placement,
         speed_guessed: s.speed_guessed,
         reason: s.reason,
+        vram_reserve_bytes: s.vram_reserve_bytes,
     })
 }
 

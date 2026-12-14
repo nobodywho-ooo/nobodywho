@@ -1030,23 +1030,26 @@ class Device:
     what-if (`Device(...)`), with memory bandwidths from nobodywho's chip table.
 
     Args:
-        ram_gb: Total RAM in GiB.
+        ram_gib: Total RAM in GiB.
         accelerator: What runs the model: "metal" (Apple silicon), "discrete_gpu",
             "integrated_gpu" or "cpu".
         gpu_name: The GPU's name as llama.cpp reports it, e.g. "NVIDIA GeForce RTX 4060 Laptop GPU"
             or "Apple M4". Used to look up its memory bandwidth.
         cpu_name: The CPU's name, e.g. "AMD Ryzen AI 7 350". Used to look up the RAM's bandwidth.
-        vram_gb: A discrete GPU's free VRAM in GiB, less the 0.5 GiB llama.cpp keeps free on
-            each GPU (`detect_device()` subtracts it). Ignored for other accelerators.
+        vram_gib: A discrete GPU's free VRAM in GiB. Ignored for other accelerators.
+        gpu_memory_gib: For "metal" or "integrated_gpu", the RAM in GiB the GPU may use, e.g. Metal's
+            `recommendedMaxWorkingSetSize` (`detect_device()` reads it). Without it, the model may
+            use 80% of the RAM.
     """
     def __new__(
         cls,
         /,
-        ram_gb: float,
+        ram_gib: float,
         accelerator: str = "cpu",
         gpu_name: str | None = None,
         cpu_name: str = "unknown CPU",
-        vram_gb: float = 0.0,
+        vram_gib: float = 0.0,
+        gpu_memory_gib: float | None = None,
     ) -> Device: ...
     def __repr__(self, /) -> str: ...
 
@@ -1776,7 +1779,7 @@ class Selection:
         on_download_progress: "typing.Callable[[int, int], None] | None" = None,
     ) -> "Model":
         """
-        Load the selected model (downloading it on first use).
+        Load the selected model (downloading it on first use), with room on the GPU for `n_ctx`.
         """
     @property
     def memory_gib(self, /) -> float:
@@ -1820,6 +1823,11 @@ class Selection:
     def speed_guessed(self, /) -> bool:
         """
         The prediction uses a default bandwidth, because a chip isn't in nobodywho's table.
+        """
+    @property
+    def vram_reserve_bytes(self, /) -> int:
+        """
+        VRAM `load()` leaves free, beyond its usual margin.
         """
 
 @final
@@ -2164,9 +2172,8 @@ def get_cached_models() -> list[tuple[str, int]]:
 def pick_model(
     min_decode_tok_s: float = 20.0,
     min_ctx: int = 4096,
-    max_fraction: float = 0.75,
-    max_bytes: int | None = None,
     reserve_bytes: int | None = None,
+    vram_reserve_bytes: int = 0,
     use_gpu: bool = True,
     device: Device | None = None,
 ) -> "Selection":
@@ -2175,18 +2182,20 @@ def pick_model(
     `min_ctx` and are predicted to decode at least `min_decode_tok_s`, the fastest of those within
     2 quality points (our scores' noise) of the smartest.
 
-    The memory limits apply to RAM, and the strictest wins. They count from the device's total
-    RAM, not from what is free right now, so on a desktop the pick doesn't change with what else
-    is open. A discrete GPU's free VRAM comes on top. The context grows into what is left of the
-    memory the model is in (RAM only up to what is free now); a model that spills from VRAM to
-    RAM keeps `min_ctx`. The predicted speed is for a short context.
+    The RAM budget counts from the device's total RAM, not from what is free right now, so on a
+    desktop the pick doesn't change with what else is open. A discrete GPU's free VRAM comes on
+    top. The context grows into what is left of the memory the model is in (RAM only up to what
+    is free now); a model that spills from VRAM to RAM keeps `min_ctx`. The predicted speed is
+    for a short context.
 
     Args:
         min_decode_tok_s: Decode speed the model must reach, in tokens per second.
         min_ctx: The smallest context the app works with. The rest of the budget grows it.
-        max_fraction: The most RAM the model may use, as a share of the total.
-        max_bytes: The most RAM the model may use.
-        reserve_bytes: RAM to leave for the OS and other apps.
+        reserve_bytes: RAM to leave for the OS and other apps; the device's own limit (on a Mac,
+            Metal's working-set limit) still applies. By default that limit alone, or without one
+            a fifth of the RAM.
+        vram_reserve_bytes: VRAM to leave free on a discrete GPU, e.g. for a game's rendering,
+            beyond the 0.5 GiB per GPU loading keeps. `selection.load()` keeps it too.
         use_gpu: Consider the GPU. Defaults to True. Ignored with `device`.
         device: A `Device` to pick for instead of this one (a what-if).
 

@@ -34,19 +34,20 @@ pub struct Device {
     pub ram_total: u64,
     /// RAM free now. Only the context, which is allocated now, is limited by it.
     pub ram_free: u64,
-    /// A cap on the RAM the model can have, whatever the constraints: what a GPU that shares
-    /// the RAM may use of it, and what the OS lets the app have on a phone.
+    /// The OS's or driver's cap on the RAM the model can have: what a GPU that shares the RAM
+    /// may use of it (Metal's working-set limit), and what the OS lets the app have on a phone.
     pub ram_cap: Option<u64>,
-    /// Free VRAM of the discrete GPUs, less the margin llama.cpp keeps on each; 0 without one.
+    /// Free VRAM of the discrete GPUs; 0 without one.
     pub vram_free: u64,
+    pub discrete_gpus: u64,
     /// The memory the GPU reads: VRAM on a discrete GPU, else the RAM.
     pub gpu_bandwidth: Bandwidth,
     pub ram_bandwidth: Bandwidth,
 }
 
 impl Device {
-    /// A device that isn't this one (a what-if), idle, with bandwidths from the chip table.
-    /// `vram_free` only counts for a discrete GPU.
+    /// A device that isn't this one (a what-if), idle, with bandwidths from the chip table and no
+    /// `ram_cap` (set it to a shared GPU's limit). `vram_free` only counts for a discrete GPU.
     pub fn describe(
         accelerator: Accelerator,
         gpu_name: Option<String>,
@@ -68,6 +69,7 @@ impl Device {
             } else {
                 0
             },
+            discrete_gpus: u64::from(accelerator == Accelerator::DiscreteGpu),
             gpu_bandwidth,
             ram_bandwidth,
         }
@@ -92,22 +94,20 @@ impl Device {
             }
             Some(_) => Accelerator::IntegratedGpu,
         };
-        // Loading leaves this margin free on each GPU (`memory::fit_params`).
-        let discrete = memory::usable_gpus(llama_cpp_2::list_llama_ggml_backend_devices())
-            .filter(|d| matches!(d.device_type, DeviceType::Gpu))
-            .count() as u64;
-        let margin = discrete * memory::FIT_MARGIN_BYTES as u64;
-        let vram_free = memory
-            .vram
-            .map_or(0, |vram| vram.free.saturating_sub(margin));
         let mut device = Device::describe(
             accelerator,
             gpu.as_ref().map(|d| d.description.clone()),
             cpu_name,
             memory.ram.total,
-            vram_free,
+            memory.vram.map_or(0, |vram| vram.free),
         );
         device.ram_free = memory.ram.free;
+        if accelerator == Accelerator::DiscreteGpu {
+            device.discrete_gpus =
+                memory::usable_gpus(llama_cpp_2::list_llama_ggml_backend_devices())
+                    .filter(|d| matches!(d.device_type, DeviceType::Gpu))
+                    .count() as u64;
+        }
         // A GPU that shares the RAM may only use part of it (Metal's working-set limit), and a
         // phone gives the app what it has free.
         let gpu_share = gpu
@@ -124,8 +124,11 @@ impl Device {
     pub fn summary(&self) -> String {
         let gib = |b: u64| b as f64 / GIB;
         let guessed = |b: Bandwidth| if b.guessed { " (guessed)" } else { "" };
+        let cap = self
+            .ram_cap
+            .map_or(String::new(), |c| format!(" ({:.1} GiB usable)", gib(c)));
         let ram = format!(
-            "{:.0} GiB RAM at {:.0} GB/s{}",
+            "{:.0} GiB RAM{cap} at {:.0} GB/s{}",
             gib(self.ram_total),
             self.ram_bandwidth.gbs,
             guessed(self.ram_bandwidth)
@@ -148,9 +151,8 @@ impl Device {
     }
 }
 
-/// (GPU, RAM) bandwidths. The RAM's comes from the CPU's name, or a shared GPU's. Unknown RAM
-/// gets one channel of DDR5-5600, a common slow laptop setup; an unknown discrete GPU an
-/// RTX 4050 Laptop's.
+/// (GPU, RAM) bandwidths, by the CPU's name or a shared GPU's. Unknown RAM gets one channel of
+/// DDR5-5600 (a common slow laptop), an unknown discrete GPU an RTX 4050 Laptop's.
 fn bandwidths(
     accelerator: Accelerator,
     gpu_name: Option<&str>,
@@ -190,9 +192,8 @@ fn chip_bandwidth(name: &str) -> Option<f64> {
         .map(|&(_, gbs)| gbs)
 }
 
-/// Memory bandwidth in GB/s by a substring of the name llama.cpp reports, from vendor
-/// specifications. Only chips whose memory is fixed: most x86 CPUs take RAM of many speeds and
-/// channel counts (a Ryzen AI 7 350 has 45 to 128 GB/s), so they get the default.
+/// GB/s by a substring of llama.cpp's device name, from vendor specs. Only chips with fixed
+/// memory: x86 CPUs take RAM of many speeds (a Ryzen AI 7 350 has 45 to 128 GB/s).
 const CHIPS: &[(&str, f64)] = &[
     ("Apple M1", 68.0),
     ("Apple M1 Pro", 200.0),

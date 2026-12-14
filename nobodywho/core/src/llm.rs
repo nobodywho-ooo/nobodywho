@@ -148,6 +148,27 @@ pub fn get_model_cancellable(
     progress: Option<DownloadProgressCallback>,
     cancellation: Option<DownloadCancellationCallback>,
 ) -> Result<Model, LoadModelError> {
+    get_model_fitted(
+        model_path,
+        use_gpu_if_available,
+        mmproj_path,
+        draft_model_path,
+        progress,
+        cancellation,
+        memory::OffloadFit::default(),
+    )
+}
+
+/// `get_model_cancellable`, with the GPU offload fitted for `fit`, e.g. a `Selection`'s.
+pub fn get_model_fitted(
+    model_path: &str,
+    use_gpu_if_available: bool,
+    mmproj_path: Option<&str>,
+    draft_model_path: Option<&str>,
+    progress: Option<DownloadProgressCallback>,
+    cancellation: Option<DownloadCancellationCallback>,
+    fit: memory::OffloadFit,
+) -> Result<Model, LoadModelError> {
     if model_path == "auto" && mmproj_path.is_some() {
         return Err(LoadModelError::InvalidModel(
             "Automatic model selection does not support projection models; pass an explicit multimodal model path"
@@ -157,7 +178,7 @@ pub fn get_model_cancellable(
 
     let source = model_path.to_owned();
     let use_gpu = use_gpu_if_available && has_gpu_backend();
-    let model_path = model_selection::resolve_model_path(model_path, use_gpu)?;
+    let model_path = model_selection::resolve_model_path(model_path, use_gpu, fit)?;
     let model_progress = progress
         .clone()
         .unwrap_or_else(|| default_progress_callback(model_path));
@@ -209,6 +230,7 @@ pub fn get_model_cancellable(
             &real_model_path,
             real_mmproj_path.as_deref(),
             real_draft_model_path.as_deref().filter(|_| !mtp_bundled),
+            fit,
         )
     } else {
         None
