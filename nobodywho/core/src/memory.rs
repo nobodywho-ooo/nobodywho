@@ -226,7 +226,7 @@ pub(crate) const FIT_N_CTX: u32 = 4096;
 #[derive(Clone, Copy, Debug)]
 pub struct OffloadFit {
     pub n_ctx: u32,
-    /// Kept free on the first GPU, on top of `FIT_MARGIN_BYTES` on each.
+    /// For a discrete GPU (0 on a shared one): kept free on the first GPU, on top of the margin.
     pub vram_reserve_bytes: u64,
 }
 

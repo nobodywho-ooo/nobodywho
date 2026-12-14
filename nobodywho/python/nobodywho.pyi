@@ -1773,10 +1773,7 @@ class Selection:
     """
     def __repr__(self, /) -> str: ...
     def load(
-        self,
-        /,
-        use_gpu_if_available: bool = True,
-        on_download_progress: "typing.Callable[[int, int], None] | None" = None,
+        self, /, on_download_progress: "typing.Callable[[int, int], None] | None" = None
     ) -> "Model":
         """
         Load the selected model (downloading it on first use), with room on the GPU for `n_ctx`.
@@ -1823,6 +1820,11 @@ class Selection:
     def speed_guessed(self, /) -> bool:
         """
         The prediction uses a default bandwidth, because a chip isn't in nobodywho's table.
+        """
+    @property
+    def use_gpu(self, /) -> bool:
+        """
+        Whether the pick may use the GPU; `load()` does the same.
         """
     @property
     def vram_reserve_bytes(self, /) -> int:
@@ -2196,7 +2198,7 @@ def pick_model(
             a fifth of the RAM.
         vram_reserve_bytes: VRAM to leave free on a discrete GPU, e.g. for a game's rendering,
             beyond the 0.5 GiB per GPU loading keeps. `selection.load()` keeps it too.
-        use_gpu: Consider the GPU. Defaults to True. Ignored with `device`.
+        use_gpu: Pick and load for the GPU. Defaults to True. With `device`, it only affects loading.
         device: A `Device` to pick for instead of this one (a what-if).
 
     Returns:

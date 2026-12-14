@@ -4592,20 +4592,18 @@ pub struct Selection {
     pub reason: String,
     /// VRAM `load()` leaves free, beyond its usual margin.
     pub vram_reserve_bytes: u64,
+    /// Whether the pick may use the GPU; `load()` does the same.
+    pub use_gpu: bool,
 }
 
 #[pymethods]
 impl Selection {
     /// Load the selected model (downloading it on first use), with room on the GPU for `n_ctx`.
-    #[pyo3(signature = (use_gpu_if_available = true, on_download_progress: "typing.Callable[[int, int], None] | None" = None) -> "Model")]
-    fn load(
-        &self,
-        use_gpu_if_available: bool,
-        on_download_progress: Option<Py<PyAny>>,
-    ) -> PyResult<Model> {
+    #[pyo3(signature = (on_download_progress: "typing.Callable[[int, int], None] | None" = None) -> "Model")]
+    fn load(&self, on_download_progress: Option<Py<PyAny>>) -> PyResult<Model> {
         Model::load(
             &self.model_path,
-            use_gpu_if_available,
+            self.use_gpu,
             None,
             None,
             on_download_progress,
@@ -4642,7 +4640,7 @@ impl Selection {
 ///         a fifth of the RAM.
 ///     vram_reserve_bytes: VRAM to leave free on a discrete GPU, e.g. for a game's rendering,
 ///         beyond the 0.5 GiB per GPU loading keeps. `selection.load()` keeps it too.
-///     use_gpu: Consider the GPU. Defaults to True. Ignored with `device`.
+///     use_gpu: Pick and load for the GPU. Defaults to True. With `device`, it only affects loading.
 ///     device: A `Device` to pick for instead of this one (a what-if).
 ///
 /// Returns:
@@ -4690,6 +4688,7 @@ fn pick_model(
         speed_guessed: s.speed_guessed,
         reason: s.reason,
         vram_reserve_bytes: s.vram_reserve_bytes,
+        use_gpu,
     })
 }
 

@@ -367,7 +367,7 @@ mod tests {
         let mut m = mac("Apple M4 Pro", 24.0);
         let default = Constraints::default();
         assert!(pick(&m, &default).reason.contains("0.8 of 24.0 GiB"));
-        m.ram_cap = Some(gib(17.76)); // Metal's limit on the 24 GB Mac mini, less the load margin
+        m.ram_cap = Some(gib(17.76)); // Metal's limit on the 24 GB Mac mini
         let s = pick(&m, &default);
         assert!(
             s.reason.contains("17.3 GiB RAM (the device's limit)"),
