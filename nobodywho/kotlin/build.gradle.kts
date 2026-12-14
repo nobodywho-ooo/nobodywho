@@ -1,7 +1,7 @@
 // Root build file — shared configuration for all subprojects
 allprojects {
     group = "ai.nobodywho"
-    version = "6.0.0"
+    version = "7.0.0"
 }
 
 // Shared POM metadata and signing for publishable subprojects

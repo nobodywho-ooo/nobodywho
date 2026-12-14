@@ -207,6 +207,11 @@ jobs:
       - name: Install Ninja
         run: choco install ninja
 
+      # setup-flutter extracts the SDK with `unzip`, which newer Windows runner images no longer ship.
+      - name: Install unzip
+        if: matrix.integration == 'flutter'
+        run: choco install unzip -y
+
       - name: Setup Flutter SDK
         if: matrix.integration == 'flutter'
         uses: flutter-actions/setup-flutter@v4

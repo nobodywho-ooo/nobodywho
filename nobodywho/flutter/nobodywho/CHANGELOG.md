@@ -1,3 +1,41 @@
+## 7.0.0
+
+### Added
+
+- The Kokoro text-to-speech backend and its `espeak-ng` dependency (GPL-3.0-or-later) are now behind the `kokoro` Cargo feature. It stays on by default, so prebuilt packages are unchanged. Build from source with `--no-default-features` to leave Kokoro and `espeak-ng` out.
+- Updated `llama.cpp` to v1.1.1, adding support for Qwen4 (`qwen4exp`) models.
+
+### Changed
+
+- **Breaking:** `ask` and `complete` now prefill the context before returning the token stream, instead of prefilling when the stream is first read.
+
+  `await chat.ask(...).completed()` still works, but streaming needs an extra `await`:
+
+  ```diff
+   final chat = await nobodywho.Chat.fromPath(modelPath: "./model.gguf");
+  -await for (final token in chat.ask("Is water wet?")) {
+  +await for (final token in await chat.ask("Is water wet?")) {
+     print(token);
+   }
+  ```
+- Token streams now wait until you've consumed the previous token before constructing the next token, instead of running eagerly in a worker thread.
+
+  This is important for backpressure and reliability (it avoids consuming resources producing tokens if nothing is consuming them), but if you're sometimes doing a lot of blocking work in your `for await stream` loop, then you might want to change that.
+- **Breaking:** Moved `Encoder` and `CrossEncoder` constructors to be `.create` methods, which are `async` and allows communicating errors during construction.
+- Hybrid and recurrent models such as Qwen3.5 and LFM2 now cache the system prompt specifically, so answers are faster after `reset_history()` or when the chat history is replaced with a new conversation, as long as the system prompt, tools and template variables are unchanged.
+- Sliding-window-attention models such as Gemma 3 and Gemma 4 now use a windowed KV cache that only stores entries inside each layer's attention window, instead of a full-size cache. This greatly reduces memory use on long contexts (about 4.8 GB saved at 24k tokens for Gemma 4 26B).
+
+  A windowed cache can only be cut inside the window. When a chat is edited further back than that, nobodywho re-reads from a checkpoint or from the start instead of reusing the cache, which can make that one turn slower. Multi-token-prediction speculative decoding uses the windowed cache too; embeddings keep the full cache.
+
+### Fixed
+
+- Kokoro text-to-speech reads text of any length. It used to fail with "Input is N phonemes; max 509" for anything over a few sentences; now it reads long text a piece at a time, splitting at sentence ends where it can, and returns one recording.
+- On Apple Silicon Macs, iPhones and iPads, `"auto"` model selection no longer counts the device's memory twice. It used to add the GPU's share of memory on top of the same RAM, so it could pick a model too big to leave room for anything else, such as Qwen3.6-27B instead of Gemma 4 12B on a 24 GB Mac.
+- Chat prompts no longer start with two beginning-of-sequence (BOS) tokens for models whose chat template renders `bos_token` itself, such as Gemma. A doubled BOS could confuse these models and degrade output quality.
+- Models with recurrent layers (Qwen3.5 and newer) or a sliding window (Gemma) no longer crash when a context leaves too little GPU memory for a checkpoint of the conversation. llama.cpp aborts the process when it can't allocate a checkpoint on the GPU, so the checkpoint is now kept in RAM instead when the GPU has no room for it.
+- Nix builds on x86_64 now enable `avx2`, `f16c`, and `bmi2` for `llama.cpp` (matching the `x86-64-v3` baseline used in CI builds), instead of falling back to AVX1-only CPU kernels.
+- Models that don't fit entirely in GPU memory now load. GPU offload used to fill all free VRAM with model weights, which left no room for the context, so a model slightly too big for the GPU (for example Gemma 4 12B on an 8 GB laptop GPU) failed with "Could not create context". Except on Android and the web, nobodywho now asks llama.cpp to fit the offload for a 4096-token context, leaving room for the KV cache and 512 MiB of VRAM free. Mixture-of-experts models such as Qwen3.6-35B-A3B keep their expert weights in RAM instead of moving whole layers there, which made them generate 1.4 to 2 times faster in our tests. Loading takes about a second longer for the fit.
+
 ## 6.0.0
 
 ### Added

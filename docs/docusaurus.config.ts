@@ -6,12 +6,12 @@ import {nobodywhoDark, nobodywhoLight} from './src/prismTheme';
 // at /<binding>/. Bumping this requires a matching snapshot in
 // `<binding>_versioned_docs/` (see docs/README.md).
 const latestReleases: Record<string, string> = {
-  kotlin: '6.0.0',
-  python: '5.0.0',
-  swift: '6.0.0',
-  js: '6.0.0',
-  flutter: '6.0.0',
-  godot: '13.0.0',
+  kotlin: '7.0.0',
+  python: '6.0.0',
+  swift: '7.0.0',
+  js: '7.0.0',
+  flutter: '7.0.0',
+  godot: '14.0.0',
 };
 
 // `current` reflects the `main` branch — possibly ahead of the latest tag.
