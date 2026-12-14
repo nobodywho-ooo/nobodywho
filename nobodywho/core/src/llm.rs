@@ -37,7 +37,9 @@ pub struct Model {
     pub(crate) language_model: LlamaModel,
     pub(crate) projection_model: Option<Mutex<ProjectionModel>>,
     pub(crate) draft_model: Option<DraftModel>,
-    /// Layers offloaded to the GPU, counting the output layer as llama.cpp does.
+    /// Layers offloaded to the GPU, counting the output layer as llama.cpp does. llama.cpp
+    /// can't report this after loading, so we keep the value we gave it.
+    // FIXME(jonathan): replace with the value from llama.cpp
     pub(crate) gpu_layers: u32,
 }
 
@@ -211,10 +213,11 @@ pub fn get_model_cancellable(
     } else {
         None
     };
+    let is_fitted = fitted.is_some();
     let (model_params, gpu_layers) = match fitted {
         Some(fitted) => fitted,
         None => {
-            let gpu_layers =
+            let mut gpu_layers =
                 memory::plan_model_loading(&real_model_path, real_mmproj_path.as_deref(), use_gpu);
             let mut model_params = LlamaModelParams::default()
                 .with_n_gpu_layers(gpu_layers)
@@ -234,6 +237,8 @@ pub fn get_model_cancellable(
                 };
                 if let Some(device) = &device {
                     info!(backend = %device.backend, device = %device.name, gpu_layers, "Selected Android GPU");
+                } else {
+                    gpu_layers = 0;
                 }
                 // An empty list explicitly selects CPU. Do not let llama.cpp combine
                 // OpenCL and Vulkan devices backed by the same physical GPU.
@@ -295,9 +300,15 @@ pub fn get_model_cancellable(
         }
         Some(path) => {
             info!(path = %path.display(), "Loading MTP draft model");
+            // The fit kept room for the whole draft on the GPU; `gpu_layers` counts the target's layers.
+            let draft_gpu_layers = if is_fitted && gpu_layers > 0 {
+                u32::MAX
+            } else {
+                gpu_layers
+            };
             let draft_params = pin!(
                 LlamaModelParams::default()
-                    .with_n_gpu_layers(gpu_layers)
+                    .with_n_gpu_layers(draft_gpu_layers)
                     .with_load_mtp(true)
             );
             let draft =

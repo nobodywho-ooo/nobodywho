@@ -277,7 +277,7 @@ impl<'a> InferenceEngine<'a> {
         // ggml's per-node barrier.
         let n_threads = crate::cpu::inference_thread_count(n_threads) as i32;
         let planned_n_ctx = std::cmp::min(n_ctx, model.language_model.n_ctx_train());
-        let planned_n_ubatch = memory::plan_context(planned_n_ctx, model)?;
+        let planned_n_ubatch = memory::plan_context(planned_n_ctx, model, mtp.is_some())?;
         let n_seq_max = if use_embeddings
             && !matches!(
                 pooling_type,

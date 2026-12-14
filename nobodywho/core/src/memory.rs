@@ -6,6 +6,7 @@ use std::pin::Pin;
 use tracing::{debug, info, warn};
 
 pub(crate) struct GgufModelInfo {
+    /// Offloadable layers: `block_count + 1`, as llama.cpp counts the output layer.
     pub n_layers: u32,
     pub file_size: u64,
 }
@@ -39,35 +40,39 @@ impl SystemMemory {
     }
 
     /// The largest context that fits, with what `n_ctx` needs in the tightest pool and its
-    /// free bytes. Each layer's KV cache sits with its layer, and llama.cpp's compute buffer
-    /// (`compute.0 + compute.1 * n_ctx` bytes) with the output layer.
+    /// free bytes. Each layer's KV cache sits with its layer, and `output_layer_bytes`
+    /// (`fixed + per_token * n_ctx`) with the output layer.
     fn fit_context(
         self,
         gpu_layers: u32,
         n_layer: u32,
         n_ctx: u32,
         kv_per_token: u64,
-        compute: (f64, f64),
+        output_layer_bytes: (f64, f64),
     ) -> (f64, f64, u64) {
+        // llama.cpp offloads the output layer first, then the last layers.
+        let (gpu_layers, vram_free) = self.vram.map_or((0, 0), |vram| (gpu_layers, vram.free));
+        let gpu_share = gpu_layers.saturating_sub(1).min(n_layer) as f64 / n_layer.max(1) as f64;
         // Per pool: (share of the KV cache, runs the output layer, free bytes).
-        let pools = match self.vram {
-            None => vec![(1.0, true, self.ram.free)],
-            Some(vram) => {
-                // llama.cpp offloads the output layer first, then the last layers.
-                let gpu_share =
-                    gpu_layers.saturating_sub(1).min(n_layer) as f64 / n_layer.max(1) as f64;
-                vec![
-                    (1.0 - gpu_share, gpu_layers == 0, self.ram.free),
-                    (gpu_share, gpu_layers > 0, vram.free),
-                ]
-            }
-        };
+        let pools = [
+            (1.0 - gpu_share, gpu_layers == 0, self.ram.free),
+            (gpu_share, gpu_layers > 0, vram_free),
+        ];
         pools
             .into_iter()
-            .map(|(kv_share, has_compute, free)| {
-                let (fixed, compute_per_token) = if has_compute { compute } else { (0.0, 0.0) };
-                let per_token = kv_share * kv_per_token as f64 + compute_per_token;
-                let max_n_ctx = (free as f64 - fixed) / per_token;
+            .map(|(kv_share, has_output_layer, free)| {
+                let (fixed, output_per_token) = if has_output_layer {
+                    output_layer_bytes
+                } else {
+                    (0.0, 0.0)
+                };
+                let per_token = kv_share * kv_per_token as f64 + output_per_token;
+                // A pool holding none of the context limits nothing.
+                let max_n_ctx = if per_token > 0.0 || fixed > 0.0 {
+                    (free as f64 - fixed) / per_token
+                } else {
+                    f64::INFINITY
+                };
                 (max_n_ctx, fixed + per_token * n_ctx as f64, free)
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
@@ -392,8 +397,13 @@ pub(crate) fn plan_model_loading(
 
 // --- Context planning ---
 
-/// Check a context of `n_ctx` tokens fits where the model's layers are, and return `n_ubatch`.
-pub(crate) fn plan_context(n_ctx: u32, model: &crate::llm::Model) -> Result<u32, MemoryError> {
+/// Check a context of `n_ctx` tokens, plus its MTP draft context if `mtp`, fits where the
+/// model's layers are, and return `n_ubatch`.
+pub(crate) fn plan_context(
+    n_ctx: u32,
+    model: &crate::llm::Model,
+    mtp: bool,
+) -> Result<u32, MemoryError> {
     let has_projection_model = model.projection_model.is_some();
     let n_ubatch = n_ctx.min(n_ubatch(has_projection_model));
 
@@ -425,35 +435,48 @@ pub(crate) fn plan_context(n_ctx: u32, model: &crate::llm::Model) -> Result<u32,
     let k_dim = arch_u32("attention.key_length").unwrap_or(default_head_dim);
     let v_dim = arch_u32("attention.value_length").unwrap_or(default_head_dim);
     let f16_bytes = 2; // we don't quantize the KV cache (yet)
-    let kv_per_token =
-        kv_layers as u64 * lm.n_head_kv() as u64 * (k_dim + v_dim) as u64 * f16_bytes;
+    let kv_per_layer = lm.n_head_kv() as u64 * (k_dim + v_dim) as u64 * f16_bytes;
+    let kv_per_token = kv_layers as u64 * kv_per_layer;
 
-    // Sliding-window layers keep only the window, and MLA (DeepSeek) caches a compressed
-    // latent; the estimate above models neither.
-    let memory = if crate::inference::sliding_window(lm).is_some()
-        || arch_u32("attention.kv_lora_rank").is_some()
-    {
-        debug!("Skipping the KV cache check for a sliding-window or MLA model");
-        None
-    } else {
-        detect_memory(true)
-            .inspect_err(|e| {
-                warn!("Could not read available memory, skipping the KV cache check: {e}")
-            })
-            .ok()
+    // An MTP draft context has a compute buffer of its own. Bundled MTP layers (Qwen3.5) also
+    // keep a KV cache of their own, while a separate draft (Gemma 4) shares the target's.
+    let (draft_vocab, draft_kv_layers) = match model.draft_model.as_ref().filter(|_| mtp) {
+        None => (0, 0),
+        Some(crate::llm::DraftModel::Bundled) => {
+            (lm.n_vocab(), arch_u32("nextn_predict_layers").unwrap_or(1))
+        }
+        Some(crate::llm::DraftModel::Separate(draft)) => (draft.n_vocab(), 0),
     };
-    if let Some(memory) = memory {
-        // llama.cpp's compute buffer is mostly f32 logits and an f16 attention mask; the rest
-        // stays under a quarter more.
-        let compute = (
-            lm.n_vocab() as f64 * n_ubatch as f64 * 4.0 * 1.25,
-            n_ubatch as f64 * 2.0 * 1.25,
+    let n_contexts = if draft_vocab > 0 { 2.0 } else { 1.0 };
+
+    // The KV estimate above does not model sliding-window layers or MLA (read with "kv_lora_rank").
+    // FIXME(jonathan): use llama.cpp's dry run (`common_fit_measure`) instead of these estimates
+    // for the KV cache and `output_layer_bytes`.
+    if crate::inference::sliding_window(lm).is_none()
+        && arch_u32("attention.kv_lora_rank").is_none()
+        && let Ok(memory) =
+            detect_memory(true).inspect_err(|e| warn!("Could not read available memory: {e}"))
+    {
+        // Each context's compute buffer is mostly f32 logits and an f16 attention mask; the
+        // rest stays under a quarter more, and a draft's one-layer graph adds 5% (measured on
+        // Qwen3.8-27B). The MTP layers come last, next to the output layer.
+        let output_layer_bytes = (
+            (lm.n_vocab() as f64 * 1.25 + draft_vocab as f64 * 1.05) * n_ubatch as f64 * 4.0,
+            n_contexts * n_ubatch as f64 * 2.0 * 1.25
+                + (draft_kv_layers as u64 * kv_per_layer) as f64,
         );
-        let (max_n_ctx, needed, free) =
-            memory.fit_context(model.gpu_layers, n_layer, n_ctx, kv_per_token, compute);
+        let (max_n_ctx, needed, free) = memory.fit_context(
+            model.gpu_layers,
+            n_layer,
+            n_ctx,
+            kv_per_token,
+            output_layer_bytes,
+        );
         debug!(
             kv_per_token,
-            ?compute,
+            mtp,
+            draft_kv_layers,
+            ?output_layer_bytes,
             ?memory,
             gpu_layers = model.gpu_layers,
             max_n_ctx,
@@ -471,6 +494,8 @@ pub(crate) fn plan_context(n_ctx: u32, model: &crate::llm::Model) -> Result<u32,
                 },
             });
         }
+    } else {
+        debug!("Skipping the KV cache check");
     }
 
     Ok(n_ubatch)
@@ -546,6 +571,15 @@ mod tests {
         assert_eq!(fit(dedicated, 17).0, 7.0 * gib / half);
         // On the CPU: RAM.
         assert_eq!(fit(dedicated, 0).0, 31.0 * gib / per_token);
+        // A GPU with no free memory and no layers holds none of the context.
+        let full_vram = SystemMemory {
+            vram: Some(Memory {
+                free: 0,
+                total: 12 * GIB,
+            }),
+            ..dedicated
+        };
+        assert_eq!(fit(full_vram, 0).0, 31.0 * gib / per_token);
         assert_eq!(fit(shared, 33).0, 29.0 * gib / per_token);
     }
 
