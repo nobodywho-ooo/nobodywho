@@ -23,10 +23,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
+      - name: Setup Flutter SDK
+        uses: flutter-actions/setup-flutter@v4
         with:
           channel: stable
+          version: 3.35.5
 
       - name: Generate doctest file
         working-directory: nobodywho/flutter/nobodywho
