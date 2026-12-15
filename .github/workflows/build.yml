@@ -151,9 +151,7 @@ jobs:
           - "x86_64-pc-windows-msvc"
         integration: ${{ fromJSON(needs.matrix-gen.outputs.integrations) }}
     env:
-      RUSTFLAGS: >-
-        -l Advapi32
-        -C target-cpu=x86-64-v3
+      RUSTFLAGS: -C target-cpu=x86-64-v3
       # Fetch git deps + submodules with the git CLI instead of libgit2. libgit2
       # ignores core.longpaths, so the deeply nested llama.cpp tools/ui/ paths
       # blow past Windows' 260-char MAX_PATH during the submodule checkout. The
@@ -232,9 +230,8 @@ jobs:
           cargo build -p nobodywho-${{ matrix.integration }} --target ${{ matrix.target }} --verbose --release --locked --target-dir C:/t
         env:
           NOBODYWHO_SKIP_CODEGEN: "1"
-          RUSTFLAGS: >-
-            -l Advapi32
-            -C debuginfo=0
+          # FIXME(madsmtm): Remove this, see https://github.com/nobodywho-ooo/nobodywho/pull/895
+          RUSTFLAGS: ""
           # Use Ninja generator instead of Visual Studio generator.
           # This fixes a CMake ExternalProject issue where vulkan-shaders-gen's
           # install step fails to find cmake_install.cmake with the VS generator.
