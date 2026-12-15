@@ -175,10 +175,14 @@ pub(crate) fn detect_memory(use_gpu: bool) -> Result<SystemMemory, MemoryDetecti
 
 /// The GPUs with their own VRAM, which llama.cpp splits the layers across.
 pub(crate) fn discrete_gpus() -> impl Iterator<Item = llama_cpp_2::LlamaBackendDevice> {
-    // Integrated GPUs share RAM, and so does Apple silicon's Metal device, which reports `Gpu`.
-    let apple_silicon = cfg!(all(target_vendor = "apple", target_arch = "aarch64"));
+    // Integrated GPUs share RAM, and so do Apple silicon's and phones' GPUs, which report `Gpu`.
+    let shared_ram = cfg!(any(
+        all(target_vendor = "apple", target_arch = "aarch64"),
+        target_os = "ios",
+        target_os = "android"
+    ));
     usable_gpus(backend_devices()).filter(move |d| {
-        !apple_silicon && matches!(d.device_type, llama_cpp_2::LlamaBackendDeviceType::Gpu)
+        !shared_ram && matches!(d.device_type, llama_cpp_2::LlamaBackendDeviceType::Gpu)
     })
 }
 
@@ -198,9 +202,10 @@ fn detect_vram(use_gpu: bool) -> Option<Memory> {
         })
 }
 
-/// Whether the discrete GPUs have `bytes` free. Without one, device memory is host memory.
+/// Whether each discrete GPU has `bytes` free, since a snapshot splits across them. Without one,
+/// device memory is host memory.
 pub(crate) fn gpu_has_room(bytes: u64) -> bool {
-    detect_vram(true).is_none_or(|vram| vram.free >= bytes)
+    discrete_gpus().all(|gpu| device_free(&gpu) >= bytes)
 }
 
 fn read_gguf_model_info(path: &Path) -> Option<GgufModelInfo> {
