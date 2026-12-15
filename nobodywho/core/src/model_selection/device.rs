@@ -102,6 +102,18 @@ impl Device {
             memory.vram.map_or(0, |vram| vram.free),
         );
         device.ram_free = memory.ram.free;
+        // x86 CPUs aren't in the chip table: their RAM varies. Linux may say what is installed.
+        if device.ram_bandwidth.guessed
+            && let Some(gbs) = installed_ram_bandwidth()
+        {
+            device.ram_bandwidth = Bandwidth {
+                gbs,
+                guessed: false,
+            };
+            if accelerator != Accelerator::DiscreteGpu {
+                device.gpu_bandwidth = device.ram_bandwidth;
+            }
+        }
         if accelerator == Accelerator::DiscreteGpu {
             device.discrete_gpus = memory::discrete_gpus().count() as u64;
         }
@@ -178,6 +190,40 @@ fn bandwidths(
         _ => ram,
     };
     (gpu, ram)
+}
+
+/// The installed RAM's bandwidth in GB/s, from the SMBIOS memory devices systemd's udev records
+/// (`udevadm info -p /devices/virtual/dmi/id`, readable without root). Linux only.
+fn installed_ram_bandwidth() -> Option<f64> {
+    if !cfg!(all(target_os = "linux", not(target_os = "android"))) {
+        return None;
+    }
+    let udev = std::fs::read_to_string("/run/udev/data/+dmi:id").ok()?;
+    let gbs = udev_ram_bandwidth(&udev);
+    tracing::debug!(?gbs, "RAM bandwidth from udev's SMBIOS memory devices");
+    gbs
+}
+
+/// Sum over the memory devices of transfers per second times bus width. `None` if no device has
+/// both, or the sum is implausible.
+fn udev_ram_bandwidth(udev: &str) -> Option<f64> {
+    use std::collections::HashMap;
+    let props: HashMap<&str, &str> = udev
+        .lines()
+        .filter_map(|l| l.strip_prefix("E:")?.split_once('='))
+        .collect();
+    let num = |key: String| props.get(key.as_str())?.trim().parse::<f64>().ok();
+    let n: u32 = props.get("MEMORY_ARRAY_NUM_DEVICES")?.trim().parse().ok()?;
+    let gbs: f64 = (0..n.min(64))
+        .filter(|i| props.get(format!("MEMORY_DEVICE_{i}_PRESENT").as_str()) != Some(&"0"))
+        .filter_map(|i| {
+            let mts = num(format!("MEMORY_DEVICE_{i}_CONFIGURED_SPEED_MTS"))
+                .or_else(|| num(format!("MEMORY_DEVICE_{i}_SPEED_MTS")))?;
+            let bits = num(format!("MEMORY_DEVICE_{i}_DATA_WIDTH"))?;
+            Some(mts * bits / 8.0 / 1000.0)
+        })
+        .sum();
+    (5.0..2000.0).contains(&gbs).then_some(gbs)
 }
 
 /// The bandwidth of the chip whose pattern is the longest substring of `name`.
@@ -280,5 +326,23 @@ mod tests {
         );
         assert_eq!(chip_bandwidth("NVIDIA GeForce RTX 5070"), Some(672.0));
         assert_eq!(chip_bandwidth("Some unknown CPU"), None);
+    }
+
+    #[test]
+    fn ram_bandwidth_from_udev() {
+        // The RTX 5070 laptop: one DDR5-5600 SODIMM, the other slot empty.
+        let laptop = "E:MEMORY_ARRAY_NUM_DEVICES=2\nE:MEMORY_DEVICE_0_PRESENT=0\n\
+            E:MEMORY_DEVICE_1_DATA_WIDTH=64\nE:MEMORY_DEVICE_1_SPEED_MTS=5600\n\
+            E:MEMORY_DEVICE_1_CONFIGURED_SPEED_MTS=5600\n";
+        assert_eq!(udev_ram_bandwidth(laptop), Some(44.8));
+        // Soldered LPDDR5X-8000 as 8 devices of 16 bits: 128 GB/s.
+        let lpddr: String = std::iter::once("E:MEMORY_ARRAY_NUM_DEVICES=8\n".to_string())
+            .chain((0..8).map(|i| {
+                format!("E:MEMORY_DEVICE_{i}_DATA_WIDTH=16\nE:MEMORY_DEVICE_{i}_SPEED_MTS=8000\n")
+            }))
+            .collect();
+        assert_eq!(udev_ram_bandwidth(&lpddr), Some(128.0));
+        assert_eq!(udev_ram_bandwidth("E:MEMORY_ARRAY_NUM_DEVICES=2\n"), None);
+        assert_eq!(udev_ram_bandwidth(""), None);
     }
 }
