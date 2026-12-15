@@ -8,7 +8,7 @@ pub use device::{Accelerator, Bandwidth, Device};
 
 use crate::errors::MemoryDetectionError;
 use crate::memory::OffloadFit;
-use candidates::{Budget, Candidate, Prediction, candidates};
+use candidates::{Budget, Candidate, Prediction, candidates, fallbacks};
 use tracing::{info, warn};
 
 const GIB_F: f64 = (1u64 << 30) as f64;
@@ -52,6 +52,7 @@ pub struct Selection {
     pub quality: f64,
     /// The context to create chats with: what the budget holds, up to the trained length.
     pub n_ctx: u32,
+    /// With the offload fitted for `n_ctx`.
     pub predicted_decode_tok_s: f64,
     /// Memory at `min_ctx`, in GiB.
     pub memory_gib: f64,
@@ -167,7 +168,7 @@ pub fn select_model(
         {
             break;
         }
-        let why = match c.predict(device, &budget, constraints.min_ctx) {
+        let why = match c.predict(device, &budget, constraints.min_ctx, min) {
             Ok(p) if p.tok_s >= min => {
                 ties.push((c, p));
                 continue;
@@ -202,9 +203,17 @@ pub fn select_model(
     let mut reason = format!(
         "{}: the fastest model within {QUALITY_TIE} quality points of the smartest that fits the \
          budget ({budget_why}) at {} tokens and decodes at >= {min} tok/s. Predicted {:.0} tok/s \
-         and {:.1} GiB at that context, {placement}. Context: {n_ctx}.",
+         and {:.1} GiB at that context, {placement}. Context: {n_ctx}",
         c.name, constraints.min_ctx, p.tok_s, p.memory_gib,
     );
+    if p.max_ctx_tok_s < p.tok_s {
+        reason += &format!(
+            ", predicted {:.0} tok/s with the offload fitted for it.",
+            p.max_ctx_tok_s
+        );
+    } else {
+        reason += ".";
+    }
     let slower: Vec<_> = ties
         .iter()
         .filter(|(other, _)| other.name != c.name)
@@ -222,7 +231,7 @@ pub fn select_model(
         model_path: &c.url,
         quality: c.quality,
         n_ctx,
-        predicted_decode_tok_s: p.tok_s,
+        predicted_decode_tok_s: p.max_ctx_tok_s,
         memory_gib: p.memory_gib,
         placement,
         speed_guessed: p.guessed,
@@ -241,7 +250,11 @@ pub fn select_model_here(
     constraints: &Constraints,
     use_gpu: bool,
 ) -> Result<Selection, SelectionError> {
-    let selection = select_model(constraints, &Device::detect(use_gpu)?)?;
+    select_and_log(constraints, &Device::detect(use_gpu)?)
+}
+
+fn select_and_log(constraints: &Constraints, device: &Device) -> Result<Selection, SelectionError> {
+    let selection = select_model(constraints, device)?;
     info!(
         model = %selection.name,
         n_ctx = selection.n_ctx,
@@ -252,8 +265,36 @@ pub fn select_model_here(
     Ok(selection)
 }
 
-/// `"auto"`: the selection for `fit`'s context and VRAM reserve. If no candidate meets them, the
-/// least smart one, which is among the smallest and fastest.
+/// When no candidate meets `constraints`: the largest model that fits the memory budget at
+/// `min_ctx`, at any speed, or if none does, the smallest fallback. Says which.
+fn fallback(constraints: &Constraints, device: &Device) -> (&'static Candidate, &'static str) {
+    let smallest = || {
+        let smallest = fallbacks()
+            .iter()
+            .min_by(|a, b| {
+                a.memory_gib(device, constraints.min_ctx)
+                    .total_cmp(&b.memory_gib(device, constraints.min_ctx))
+            })
+            .expect("the fallback table isn't empty");
+        (smallest, "the smallest model, though it may not fit")
+    };
+    let Ok((budget, _)) = budget(constraints, device) else {
+        return smallest();
+    };
+    candidates()
+        .iter()
+        .chain(fallbacks())
+        .filter_map(|c| {
+            c.predict(device, &budget, constraints.min_ctx, 0.0)
+                .ok()
+                .map(|p| (c, p.memory_gib))
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map_or_else(smallest, |(c, _)| (c, "the largest model that fits"))
+}
+
+/// `"auto"`: the selection for `fit`'s context and VRAM reserve, or if no candidate meets them,
+/// the `fallback`.
 pub(crate) fn resolve_model_path(
     model_path: &str,
     use_gpu: bool,
@@ -267,15 +308,14 @@ pub(crate) fn resolve_model_path(
         vram_reserve_bytes: fit.vram_reserve_bytes,
         ..Constraints::default()
     };
-    match select_model_here(&constraints, use_gpu) {
+    let device = Device::detect(use_gpu)?;
+    match select_and_log(&constraints, &device) {
         Ok(selection) => Ok(selection.model_path),
         Err(SelectionError::MemoryDetection(e)) => Err(e),
         Err(e) => {
-            let last = candidates()
-                .last()
-                .expect("the candidate table isn't empty");
-            warn!("{e}; using {}", last.name);
-            Ok(&last.url)
+            let (c, which) = fallback(&constraints, &device);
+            warn!("{e}; using {which}, {}", c.name);
+            Ok(&c.url)
         }
     }
 }
@@ -443,6 +483,49 @@ mod tests {
         };
         assert!(pick(&in_vram, &Constraints::default()).speed_guessed);
         assert!(!pick(&in_vram, &no_spill).speed_guessed);
+    }
+
+    #[test]
+    fn the_context_of_a_split_model_grows_within_the_slowdown() {
+        let mut laptop = pc(Accelerator::DiscreteGpu, Some(RTX5070), RYZEN, 30.0, 7.5);
+        laptop.ram_free = gib(20.0);
+        let d = Constraints::default();
+        let s = pick(&laptop, &d);
+        assert!(s.placement.contains("in RAM"), "{}", s.placement);
+        assert!(s.n_ctx > 32768, "{}", s.reason);
+        // At most 10% slower than at min_ctx, the speed it was picked for.
+        let (budget, _) = budget(&d, &laptop).unwrap();
+        let c = candidates().iter().find(|c| c.name == s.name).unwrap();
+        let at_min = c.predict(&laptop, &budget, d.min_ctx, 0.0).unwrap().tok_s;
+        assert!(s.predicted_decode_tok_s < at_min);
+        assert!(s.predicted_decode_tok_s >= 0.9 * at_min - 1e-9);
+        // Its spill is in RAM now, so less free RAM, less context.
+        laptop.ram_free = gib(7.0);
+        let busy = pick(&laptop, &d);
+        assert_eq!(busy.name, s.name);
+        assert!(busy.n_ctx < s.n_ctx, "{} vs {}", busy.n_ctx, s.n_ctx);
+    }
+
+    #[test]
+    fn the_fallback_is_the_largest_model_that_fits() {
+        let unreachable = Constraints {
+            min_decode_tok_s: 500.0,
+            ..Constraints::default()
+        };
+        let m = mac("Apple M4 Pro", 24.0);
+        let (c, _) = fallback(&unreachable, &m);
+        assert!(c.memory_gib(&m, 4096) > pick(&m, &Constraints::default()).memory_gib);
+
+        let mut phone = mac("Apple A18 Pro", 8.0);
+        phone.ram_cap = Some(gib(1.9)); // 1.4 GiB after the margin
+        assert_eq!(
+            fallback(&unreachable, &phone).0.name,
+            "Qwen_Qwen3.5-0.8B-Q4_K_M-vendor-sampling"
+        );
+        phone.ram_cap = Some(gib(0.6));
+        let (c, which) = fallback(&Constraints::default(), &phone);
+        assert_eq!(c.name, "Qwen_Qwen3-0.6B-Q4_K_M");
+        assert!(which.contains("may not fit"));
     }
 
     #[test]

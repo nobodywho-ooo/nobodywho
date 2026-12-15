@@ -10,6 +10,11 @@ use std::sync::OnceLock;
 const GPU_EFFICIENCY: f64 = 0.6;
 const CPU_EFFICIENCY: f64 = 0.5;
 
+/// On a discrete GPU, for a model that spills to RAM already: the share of the speed at the
+/// minimum context a larger one may cost. The offload is fitted for the context, whose KV cache
+/// takes VRAM, so more weights go to RAM.
+const MAX_CTX_SLOWDOWN: f64 = 0.1;
+
 /// Memory in GiB at `n_ctx` tokens: `fixed_gib + per_1k_ctx_gib * n_ctx / 1024`.
 #[derive(Clone, Copy, Debug, Deserialize)]
 pub(crate) struct Memory {
@@ -33,6 +38,8 @@ impl Memory {
 pub(crate) struct Candidate {
     pub name: String,
     pub url: String,
+    /// 0 for the unscored fallbacks.
+    #[serde(default)]
     pub quality: f64,
     context_max: u32,
     /// GB read per decoded token.
@@ -47,12 +54,13 @@ pub(crate) struct Candidate {
     cpu: Memory,
 }
 
+#[derive(Deserialize)]
+struct File {
+    candidate: Vec<Candidate>,
+}
+
 /// Scored candidates, smartest first.
 pub(crate) fn candidates() -> &'static [Candidate] {
-    #[derive(Deserialize)]
-    struct File {
-        candidate: Vec<Candidate>,
-    }
     static TABLE: OnceLock<Vec<Candidate>> = OnceLock::new();
     TABLE.get_or_init(|| {
         let file: File = toml::from_str(include_str!("candidates.toml"))
@@ -60,6 +68,17 @@ pub(crate) fn candidates() -> &'static [Candidate] {
         let mut table = file.candidate;
         table.sort_by(|a, b| b.quality.total_cmp(&a.quality));
         table
+    })
+}
+
+/// Models smaller than any candidate, unscored, for `"auto"` when no candidate meets the
+/// constraints; the smallest is Qwen3-0.6B.
+pub(crate) fn fallbacks() -> &'static [Candidate] {
+    static TABLE: OnceLock<Vec<Candidate>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let file: File = toml::from_str(include_str!("fallbacks.toml"))
+            .expect("fallbacks.toml is valid (checked by a test)");
+        file.candidate
     })
 }
 
@@ -80,19 +99,33 @@ pub(crate) struct Prediction {
     /// Of that, what spills from VRAM to RAM.
     pub spill_gib: f64,
     pub tok_s: f64,
-    /// The largest context the budget holds, up to the model's trained length.
+    /// The largest context the budget holds, up to the model's trained length. On a discrete GPU,
+    /// what VRAM holds, or for a model that spills, within `MAX_CTX_SLOWDOWN` of `tok_s`.
     pub max_ctx: u32,
+    /// Speed with the offload fitted for `max_ctx`.
+    pub max_ctx_tok_s: f64,
     /// A bandwidth this prediction reads from is a default.
     pub guessed: bool,
 }
 
 impl Candidate {
-    /// Memory and speed at `min_ctx`, or why the model doesn't fit.
+    /// GiB at `n_ctx` on `device`, all pools together.
+    pub fn memory_gib(&self, device: &Device, n_ctx: u32) -> f64 {
+        if device.accelerator == Accelerator::Cpu {
+            self.cpu.at(n_ctx)
+        } else {
+            self.gpu.at(n_ctx)
+        }
+    }
+
+    /// Memory and speed at `min_ctx`, or why the model doesn't fit. On a discrete GPU, the
+    /// context of a model that spills grows while the speed stays at least `min_tok_s`.
     pub fn predict(
         &self,
         device: &Device,
         budget: &Budget,
         min_ctx: u32,
+        min_tok_s: f64,
     ) -> Result<Prediction, String> {
         let row = if device.accelerator == Accelerator::Cpu {
             self.cpu
@@ -113,34 +146,72 @@ impl Candidate {
             } else {
                 GPU_EFFICIENCY
             };
+            let tok_s = efficiency * bw.gbs / self.decode_gb;
             return Ok(Prediction {
                 memory_gib: need,
                 spill_gib: 0.0,
-                tok_s: efficiency * bw.gbs / self.decode_gb,
+                tok_s,
                 max_ctx: row.max_ctx(budget.ram_gib.min(budget.ram_free_gib), self.context_max),
+                max_ctx_tok_s: tok_s,
                 guessed: bw.guessed,
             });
         }
-        let spill = (need - budget.vram_gib).max(0.0);
+        let (spill, tok_s) = self.split(device, budget, min_ctx);
         if spill > budget.ram_gib {
             return Err(format!("needs {need:.1} GiB"));
         }
+        let max_ctx = if spill == 0.0 {
+            // Spilling for more context would move whole layers off a GPU that is now ~10x
+            // faster than the RAM: keep what VRAM holds.
+            self.gpu.max_ctx(budget.vram_gib, self.context_max)
+        } else {
+            // The spill is in RAM now, so it is limited by what's free, like a shared GPU's
+            // context.
+            let ram = budget.ram_gib.min(budget.ram_free_gib);
+            let slowest = (tok_s * (1.0 - MAX_CTX_SLOWDOWN)).max(min_tok_s);
+            self.largest_ctx(min_ctx, |ctx| {
+                let (spill, tok_s) = self.split(device, budget, ctx);
+                spill <= ram && tok_s >= slowest
+            })
+        };
+        Ok(Prediction {
+            memory_gib: need,
+            spill_gib: spill,
+            tok_s,
+            max_ctx,
+            max_ctx_tok_s: self.split(device, budget, max_ctx).1,
+            guessed: device.gpu_bandwidth.guessed || (spill > 0.0 && device.ram_bandwidth.guessed),
+        })
+    }
+
+    /// On a discrete GPU, with the offload fitted for `n_ctx`: GiB spilled to RAM, and tok/s.
+    fn split(&self, device: &Device, budget: &Budget, n_ctx: u32) -> (f64, f64) {
+        let need = self.gpu.at(n_ctx);
+        let spill = (need - budget.vram_gib).max(0.0);
         let ram_gb = self.ram_decode_gb(spill, need);
         let (gpu, ram) = (device.gpu_bandwidth, device.ram_bandwidth);
         let seconds = (self.decode_gb - ram_gb) / (GPU_EFFICIENCY * gpu.gbs)
             + ram_gb / (CPU_EFFICIENCY * ram.gbs);
-        Ok(Prediction {
-            memory_gib: need,
-            spill_gib: spill,
-            tok_s: 1.0 / seconds,
-            // The offload is fitted for the minimum context; a larger one isn't modelled.
-            max_ctx: if spill > 0.0 {
-                min_ctx
+        (spill, 1.0 / seconds)
+    }
+
+    /// The largest context from `min_ctx` up to the trained length, in 256-token steps, that is
+    /// `ok`; `min_ctx` if none is. `ok` must hold up to some context and not past it.
+    fn largest_ctx(&self, min_ctx: u32, ok: impl Fn(u32) -> bool) -> u32 {
+        let ctx = |step: u32| min_ctx + step * 256;
+        let (mut lo, mut hi) = (0, (self.context_max - min_ctx) / 256);
+        if !ok(ctx(lo)) {
+            return min_ctx;
+        }
+        while lo < hi {
+            let mid = lo + (hi - lo).div_ceil(2);
+            if ok(ctx(mid)) {
+                lo = mid;
             } else {
-                row.max_ctx(budget.vram_gib, self.context_max)
-            },
-            guessed: gpu.guessed || (spill > 0.0 && ram.guessed),
-        })
+                hi = mid - 1;
+            }
+        }
+        ctx(lo)
     }
 
     /// GB read per token from the `spill` GiB in RAM: experts first, then whole layers.
@@ -171,5 +242,26 @@ mod tests {
                 .iter()
                 .all(|c| (c.experts_gib > 0.0) == (c.expert_decode_gb > 0.0))
         );
+        assert!(table.iter().all(|c| c.quality > 0.0));
+    }
+
+    #[test]
+    fn fallbacks_are_smaller_than_any_candidate() {
+        let smallest = |t: &[Candidate]| {
+            t.iter()
+                .map(|c| c.gpu.at(4096).min(c.cpu.at(4096)))
+                .fold(f64::INFINITY, f64::min)
+        };
+        let largest_fallback = fallbacks()
+            .iter()
+            .map(|c| c.gpu.at(4096).max(c.cpu.at(4096)))
+            .fold(0.0, f64::max);
+        assert!(largest_fallback < smallest(candidates()));
+        assert!(
+            fallbacks()
+                .iter()
+                .any(|c| c.name == "Qwen_Qwen3-0.6B-Q4_K_M")
+        );
+        assert!(fallbacks().iter().all(|c| c.quality == 0.0));
     }
 }
