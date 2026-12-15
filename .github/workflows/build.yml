@@ -230,6 +230,7 @@ jobs:
           cargo build -p nobodywho-${{ matrix.integration }} --target ${{ matrix.target }} --verbose --release --locked --target-dir C:/t
         env:
           NOBODYWHO_SKIP_CODEGEN: "1"
+          # FIXME(madsmtm): Remove this, see https://github.com/nobodywho-ooo/nobodywho/pull/895
           RUSTFLAGS: ""
           # Use Ninja generator instead of Visual Studio generator.
           # This fixes a CMake ExternalProject issue where vulkan-shaders-gen's
