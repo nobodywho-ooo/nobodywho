@@ -17,11 +17,18 @@ const GIB_F: f64 = (1u64 << 30) as f64;
 /// this share of the RAM by default.
 const DEFAULT_RAM_SHARE: f64 = 0.8;
 
+/// The context `Constraints::default` plans up to: the whole cache is allocated when a chat is
+/// created, and contexts much longer than this are slow to fill on the devices we pick for.
+pub const DEFAULT_MAX_CTX: u32 = 32768;
+
 /// What the app needs.
 #[derive(Clone, Debug)]
 pub struct Constraints {
     /// The smallest context the app can work with. Memory left in the budget grows it.
     pub min_ctx: u32,
+    /// The largest context to plan for; `None` for the model's trained length. At least
+    /// `min_ctx`.
+    pub max_ctx: Option<u32>,
     /// Decode speed the model must reach, in tokens per second.
     pub min_decode_tok_s: f64,
     /// RAM to leave for the OS and other apps; the device's own limit (e.g. Metal's working set)
@@ -35,6 +42,7 @@ impl Default for Constraints {
     fn default() -> Self {
         Constraints {
             min_ctx: crate::memory::FIT_N_CTX,
+            max_ctx: Some(DEFAULT_MAX_CTX),
             min_decode_tok_s: 20.0,
             reserve_bytes: None,
             vram_reserve_bytes: 0,
@@ -50,7 +58,8 @@ pub struct Selection {
     pub model_path: &'static str,
     /// Our quality score, 0-100 (see candidates.toml).
     pub quality: f64,
-    /// The context to create chats with: what the budget holds, up to the trained length.
+    /// The context to create chats with: what the budget holds, up to `max_ctx` and the trained
+    /// length.
     pub n_ctx: u32,
     /// With the offload fitted for `n_ctx`.
     pub predicted_decode_tok_s: f64,
@@ -93,6 +102,12 @@ fn budget(constraints: &Constraints, device: &Device) -> Result<(Budget, String)
         return Err(SelectionError::InvalidConstraint(
             "min_ctx must be positive".into(),
         ));
+    }
+    if let Some(max_ctx) = c.max_ctx.filter(|&m| m < c.min_ctx) {
+        return Err(SelectionError::InvalidConstraint(format!(
+            "max_ctx ({max_ctx}) must be at least min_ctx ({})",
+            c.min_ctx
+        )));
     }
     if !(0.0..).contains(&c.min_decode_tok_s) {
         return Err(SelectionError::InvalidConstraint(format!(
@@ -143,6 +158,7 @@ fn budget(constraints: &Constraints, device: &Device) -> Result<(Budget, String)
             ram_gib: ram,
             vram_gib: vram,
             ram_free_gib: gib(device.ram_free),
+            max_ctx: c.max_ctx.unwrap_or(u32::MAX),
         },
         explanation,
     ))
@@ -200,10 +216,15 @@ pub fn select_model(
         "on the GPU".to_string()
     };
     let n_ctx = p.max_ctx.max(constraints.min_ctx);
+    let capped = if constraints.max_ctx == Some(n_ctx) {
+        " (max_ctx)"
+    } else {
+        ""
+    };
     let mut reason = format!(
         "{}: the fastest model within {QUALITY_TIE} quality points of the smartest that fits the \
          budget ({budget_why}) at {} tokens and decodes at >= {min} tok/s. Predicted {:.0} tok/s \
-         and {:.1} GiB at that context, {placement}. Context: {n_ctx}",
+         and {:.1} GiB at that context, {placement}. Context: {n_ctx}{capped}",
         c.name, constraints.min_ctx, p.tok_s, p.memory_gib,
     );
     if p.max_ctx_tok_s < p.tok_s {
@@ -303,8 +324,10 @@ pub(crate) fn resolve_model_path(
     if model_path != "auto" {
         return Ok(model_path);
     }
+    // The context is already fixed by `fit`; only the model is chosen here.
     let constraints = Constraints {
         min_ctx: fit.n_ctx,
+        max_ctx: None,
         vram_reserve_bytes: fit.vram_reserve_bytes,
         ..Constraints::default()
     };
@@ -489,7 +512,10 @@ mod tests {
     fn the_context_of_a_split_model_grows_within_the_slowdown() {
         let mut laptop = pc(Accelerator::DiscreteGpu, Some(RTX5070), RYZEN, 30.0, 7.5);
         laptop.ram_free = gib(20.0);
-        let d = Constraints::default();
+        let d = Constraints {
+            max_ctx: None,
+            ..Constraints::default()
+        };
         let s = pick(&laptop, &d);
         assert!(s.placement.contains("in RAM"), "{}", s.placement);
         assert!(s.n_ctx > 32768, "{}", s.reason);
@@ -533,6 +559,7 @@ mod tests {
         let mut m = mac("Apple M4 Pro", 24.0);
         let long = Constraints {
             min_ctx: 65536,
+            max_ctx: None,
             ..Constraints::default()
         };
         assert!(pick(&m, &long).n_ctx >= 65536);
@@ -547,10 +574,43 @@ mod tests {
             .is_err()
         );
 
-        let idle = pick(&m, &Constraints::default());
+        let uncapped = Constraints {
+            max_ctx: None,
+            ..Constraints::default()
+        };
+        let idle = pick(&m, &uncapped);
         m.ram_free = gib(12.0);
-        let busy = pick(&m, &Constraints::default());
+        let busy = pick(&m, &uncapped);
         assert_eq!(busy.name, idle.name, "the model doesn't depend on free RAM");
         assert!(busy.n_ctx < idle.n_ctx);
+    }
+
+    #[test]
+    fn the_context_stops_at_max_ctx() {
+        let mut laptop = pc(Accelerator::DiscreteGpu, Some(RTX5070), RYZEN, 30.0, 7.5);
+        laptop.ram_free = gib(20.0);
+        let m = mac("Apple M4 Pro", 24.0);
+        for device in [&laptop, &m] {
+            let capped = pick(device, &Constraints::default());
+            assert_eq!(capped.n_ctx, DEFAULT_MAX_CTX, "{}", capped.reason);
+            let uncapped = Constraints {
+                max_ctx: None,
+                ..Constraints::default()
+            };
+            let s = pick(device, &uncapped);
+            assert_eq!(s.name, capped.name, "max_ctx doesn't change the model");
+            assert!(s.n_ctx > DEFAULT_MAX_CTX, "{}", s.reason);
+            // A split model's speed is for the context it was fitted for: shorter, faster.
+            assert!(capped.predicted_decode_tok_s >= s.predicted_decode_tok_s);
+        }
+        let below_min = Constraints {
+            min_ctx: 8192,
+            max_ctx: Some(4096),
+            ..Constraints::default()
+        };
+        assert!(matches!(
+            select_model(&below_min, &m),
+            Err(SelectionError::InvalidConstraint(_))
+        ));
     }
 }

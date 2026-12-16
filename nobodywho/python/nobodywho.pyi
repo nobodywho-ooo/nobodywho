@@ -1791,8 +1791,8 @@ class Selection:
     @property
     def n_ctx(self, /) -> int:
         """
-        The context size to create chats with: what the memory budget holds, up to the model's
-        trained length.
+        The context size to create chats with: what the memory budget holds, up to `max_ctx` and
+        the model's trained length.
         """
     @property
     def name(self, /) -> str:
@@ -2174,6 +2174,7 @@ def get_cached_models() -> list[tuple[str, int]]:
 def pick_model(
     min_decode_tok_s: float = 20.0,
     min_ctx: int = 4096,
+    max_ctx: int | None = ...,
     reserve_bytes: int | None = None,
     vram_reserve_bytes: int = 0,
     use_gpu: bool = True,
@@ -2187,12 +2188,16 @@ def pick_model(
     The RAM budget counts from the device's total RAM, not from what is free right now, so on a
     desktop the pick doesn't change with what else is open. A discrete GPU's free VRAM comes on
     top. The context grows into what is left of the memory the model is in (RAM only up to what
-    is free now); a model that spills from VRAM to RAM keeps `min_ctx`. The predicted speed is
-    for a short context.
+    is free now). A model that spills from VRAM to RAM grows its context while it keeps 90% of
+    its speed at `min_ctx` (and the floor). The predicted speed is with the offload fitted for
+    that context, for a short conversation.
 
     Args:
         min_decode_tok_s: Decode speed the model must reach, in tokens per second.
         min_ctx: The smallest context the app works with. The rest of the budget grows it.
+        max_ctx: The largest context to plan for, by default 32768: the cache is allocated when
+            a chat is created, and longer contexts are slow to fill. None for the model's trained
+            length. At least `min_ctx`.
         reserve_bytes: RAM to leave for the OS and other apps; the device's own limit (on a Mac,
             Metal's working-set limit) still applies. By default that limit alone, or without one
             a fifth of the RAM.

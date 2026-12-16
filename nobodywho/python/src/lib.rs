@@ -4578,8 +4578,8 @@ pub struct Selection {
     pub model_path: String,
     /// nobodywho's quality score, 0-100.
     pub quality: f64,
-    /// The context size to create chats with: what the memory budget holds, up to the model's
-    /// trained length.
+    /// The context size to create chats with: what the memory budget holds, up to `max_ctx` and
+    /// the model's trained length.
     pub n_ctx: u32,
     pub predicted_decode_tok_s: f64,
     /// Memory at `min_ctx`, in GiB.
@@ -4636,6 +4636,9 @@ impl Selection {
 /// Args:
 ///     min_decode_tok_s: Decode speed the model must reach, in tokens per second.
 ///     min_ctx: The smallest context the app works with. The rest of the budget grows it.
+///     max_ctx: The largest context to plan for, by default 32768: the cache is allocated when
+///         a chat is created, and longer contexts are slow to fill. None for the model's trained
+///         length. At least `min_ctx`.
 ///     reserve_bytes: RAM to leave for the OS and other apps; the device's own limit (on a Mac,
 ///         Metal's working-set limit) still applies. By default that limit alone, or without one
 ///         a fifth of the RAM.
@@ -4652,18 +4655,22 @@ impl Selection {
 ///     RuntimeError: If no model meets the constraints; the message says why each was rejected.
 ///     ValueError: If a constraint is invalid.
 #[pyfunction]
-#[pyo3(signature = (min_decode_tok_s = 20.0, min_ctx = 4096, reserve_bytes = None, vram_reserve_bytes = 0, use_gpu = true, device = None) -> "Selection")]
+#[pyo3(signature = (min_decode_tok_s = 20.0, min_ctx = 4096, max_ctx = Some(32768), reserve_bytes = None, vram_reserve_bytes = 0, use_gpu = true, device = None) -> "Selection")]
 fn pick_model(
     min_decode_tok_s: f64,
     min_ctx: u32,
+    max_ctx: Option<u32>,
     reserve_bytes: Option<u64>,
     vram_reserve_bytes: u64,
     use_gpu: bool,
     device: Option<Device>,
 ) -> PyResult<Selection> {
     use nobodywho::model_selection as ms;
+    // The signature's literal default, so the stubs show it.
+    const _: () = assert!(ms::DEFAULT_MAX_CTX == 32768);
     let constraints = ms::Constraints {
         min_ctx,
+        max_ctx,
         min_decode_tok_s,
         reserve_bytes,
         vram_reserve_bytes,

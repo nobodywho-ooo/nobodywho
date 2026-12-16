@@ -96,6 +96,8 @@ pub(crate) struct Budget {
     pub vram_gib: f64,
     /// RAM free now, which also limits the context: it is allocated now.
     pub ram_free_gib: f64,
+    /// The largest context to plan for (the app's `max_ctx`); the trained length caps it too.
+    pub max_ctx: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -142,6 +144,7 @@ impl Candidate {
             return Err(format!("trained for {} tokens", self.context_max));
         }
         let need = row.at(min_ctx);
+        let ceiling = self.context_max.min(budget.max_ctx);
         if device.accelerator != Accelerator::DiscreteGpu {
             if need > budget.ram_gib {
                 return Err(format!("needs {need:.1} GiB"));
@@ -157,7 +160,7 @@ impl Candidate {
                 memory_gib: need,
                 spill_gib: 0.0,
                 tok_s,
-                max_ctx: row.max_ctx(budget.ram_gib.min(budget.ram_free_gib), self.context_max),
+                max_ctx: row.max_ctx(budget.ram_gib.min(budget.ram_free_gib), ceiling),
                 max_ctx_tok_s: tok_s,
                 guessed: bw.guessed,
             });
@@ -169,13 +172,13 @@ impl Candidate {
         let max_ctx = if spill == 0.0 {
             // Spilling for more context would move whole layers off a GPU that is now ~10x
             // faster than the RAM: keep what VRAM holds.
-            self.gpu.max_ctx(budget.vram_gib, self.context_max)
+            self.gpu.max_ctx(budget.vram_gib, ceiling)
         } else {
             // The spill is in RAM now, so it is limited by what's free, like a shared GPU's
             // context.
             let ram = budget.ram_gib.min(budget.ram_free_gib);
             let slowest = (tok_s * (1.0 - MAX_CTX_SLOWDOWN)).max(min_tok_s);
-            self.largest_ctx(min_ctx, |ctx| {
+            self.largest_ctx(min_ctx, ceiling, |ctx| {
                 let (spill, tok_s) = self.split(device, budget, ctx);
                 spill <= ram && tok_s >= slowest
             })
@@ -201,11 +204,11 @@ impl Candidate {
         (spill, 1.0 / seconds)
     }
 
-    /// The largest context from `min_ctx` up to the trained length, in 256-token steps, that is
-    /// `ok`; `min_ctx` if none is. `ok` must hold up to some context and not past it.
-    fn largest_ctx(&self, min_ctx: u32, ok: impl Fn(u32) -> bool) -> u32 {
+    /// The largest context from `min_ctx` up to `ceiling`, in 256-token steps, that is `ok`;
+    /// `min_ctx` if none is. `ok` must hold up to some context and not past it.
+    fn largest_ctx(&self, min_ctx: u32, ceiling: u32, ok: impl Fn(u32) -> bool) -> u32 {
         let ctx = |step: u32| min_ctx + step * 256;
-        let (mut lo, mut hi) = (0, (self.context_max - min_ctx) / 256);
+        let (mut lo, mut hi) = (0, ceiling.saturating_sub(min_ctx) / 256);
         if !ok(ctx(lo)) {
             return min_ctx;
         }
