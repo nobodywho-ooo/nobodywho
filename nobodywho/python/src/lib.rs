@@ -4629,8 +4629,9 @@ impl Selection {
 /// The RAM budget counts from the device's total RAM, not from what is free right now, so on a
 /// desktop the pick doesn't change with what else is open. A discrete GPU's free VRAM comes on
 /// top. The context grows into what is left of the memory the model is in (RAM only up to what
-/// is free now); a model that spills from VRAM to RAM keeps `min_ctx`. The predicted speed is
-/// for a short context.
+/// is free now). A model that spills from VRAM to RAM grows its context while it keeps 90% of
+/// its speed at `min_ctx` (and the floor). The predicted speed is with the offload fitted for
+/// that context, for a short conversation.
 ///
 /// Args:
 ///     min_decode_tok_s: Decode speed the model must reach, in tokens per second.

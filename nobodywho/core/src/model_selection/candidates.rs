@@ -6,9 +6,15 @@ use serde::Deserialize;
 use std::sync::OnceLock;
 
 /// The share of the bandwidth decoding reaches: about the lowest quarter of public llama.cpp
-/// results on GPUs (Metal, CUDA, Vulkan alike), and below most CPUs not on a power-saving profile.
+/// results on GPUs (Metal, CUDA, Vulkan alike).
 const GPU_EFFICIENCY: f64 = 0.6;
-const CPU_EFFICIENCY: f64 = 0.5;
+/// On the CPU alone: 0.65-0.86 measured on a Ryzen AI 7 350 (AVX2 build, against its
+/// SMBIOS-read 44.8 GB/s, balanced power profile), median ~0.7. One CPU, so less sure than the GPU's.
+const CPU_EFFICIENCY: f64 = 0.7;
+/// The RAM part of a model split between a discrete GPU and RAM: the CPU computes the experts
+/// there while the GPU waits. 0.5 matches the split rows measured (Qwen3.6 35B-A3B: 39 predicted,
+/// 34-42 measured).
+const SPLIT_RAM_EFFICIENCY: f64 = 0.5;
 
 /// On a discrete GPU, for a model that spills to RAM already: the share of the speed at the
 /// minimum context a larger one may cost. The offload is fitted for the context, whose KV cache
@@ -191,7 +197,7 @@ impl Candidate {
         let ram_gb = self.ram_decode_gb(spill, need);
         let (gpu, ram) = (device.gpu_bandwidth, device.ram_bandwidth);
         let seconds = (self.decode_gb - ram_gb) / (GPU_EFFICIENCY * gpu.gbs)
-            + ram_gb / (CPU_EFFICIENCY * ram.gbs);
+            + ram_gb / (SPLIT_RAM_EFFICIENCY * ram.gbs);
         (spill, 1.0 / seconds)
     }
 
