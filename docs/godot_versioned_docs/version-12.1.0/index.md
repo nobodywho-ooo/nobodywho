@@ -40,8 +40,8 @@ func _ready():
 ```
 
 The model downloads to a local cache on first use — after that it works completely offline.
-See [Downloading models](./downloading-models) for the supported path formats, and
-[Chat](./chat) for the full chat walkthrough.
+See [Downloading models](./downloading-models.md) for the supported path formats, and
+[Chat](./chat.md) for the full chat walkthrough.
 
 :::warning
 Every async method resolves to the result, or `null` on failure (with details in the editor's
@@ -62,14 +62,14 @@ Valid levels are `"TRACE"`, `"DEBUG"`, `"INFO"`, `"WARN"`, and `"ERROR"`.
 
 ## What's available?
 
-- [Chat](./chat) — talk to local LLMs, with full control over the context.
-- [Tool calling](./tool-calling) — let the model call your GDScript functions.
-- [Multimodal models](./vision) — image and audio input.
-- [Sampling](./sampling) — tune token selection and constrain output to a format.
-- [Speech to text](./speech-to-text) — Whisper transcription from files or microphone.
-- [Text to speech](./text-to-speech) — generate voice lines as WAV bytes.
-- [Voice activity detection](./voice-activity-detection) — know when the player starts and stops speaking.
-- [Embeddings & RAG](./embeddings-and-rag) — semantic search over your game's text.
+- [Chat](./chat.md) — talk to local LLMs, with full control over the context.
+- [Tool calling](./tool-calling.md) — let the model call your GDScript functions.
+- [Multimodal models](./vision.md) — image and audio input.
+- [Sampling](./sampling.md) — tune token selection and constrain output to a format.
+- [Speech to text](./speech-to-text.md) — Whisper transcription from files or microphone.
+- [Text to speech](./text-to-speech.md) — generate voice lines as WAV bytes.
+- [Voice activity detection](./voice-activity-detection.md) — know when the player starts and stops speaking.
+- [Embeddings & RAG](./embeddings-and-rag.md) — semantic search over your game's text.
 
 ## Minimum recommended specs
 

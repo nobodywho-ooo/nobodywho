@@ -10,8 +10,8 @@ Easily provide image and audio information directly to a multimodal LLM.
 This is about models that **natively** ingest images and audio - no transcription step involved.
 That matters for audio in particular: the model hears the raw sound, not just words that were said,
 so it can react to tone of voice, music, or other non-speech noises. If you only need to convert
-speech to text, see [Speech-to-Text](./speech-to-text) instead. If you need to generate spoken audio
-from text, see [Text-to-Speech](./text-to-speech).
+speech to text, see [Speech-to-Text](./speech-to-text.md) instead. If you need to generate spoken audio
+from text, see [Text-to-Speech](./text-to-speech.md).
 :::
 
 ## Choosing a model

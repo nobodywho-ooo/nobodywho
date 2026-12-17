@@ -4,7 +4,7 @@ description: A concise introduction to the Chat functionality of NobodyWho.
 sidebar_position: 1
 ---
 
-As you may have noticed in the [welcome guide](./), every interaction with your LLM starts by instantiating a `Chat` object.
+As you may have noticed in the [welcome guide](./index.md), every interaction with your LLM starts by instantiating a `Chat` object.
 In the following sections, we talk about which configuration options it has, and when to use them.
 
 ## Prompts and responses
