@@ -195,38 +195,22 @@ String? checkLocalBuild(Config config) {
   final pluginDir = toolDir.parent; // nobodywho/
   final flutterDir = pluginDir.parent; // flutter/
   final nobodywhoDir = flutterDir.parent; // nobodywho/
-  final targetDir = Directory('${nobodywhoDir.path}/target');
-
-  if (!targetDir.existsSync()) {
-    return null;
-  }
 
   if (config.isApplePlatform) {
-    // For iOS/macOS, we can't easily construct xcframework from local builds
-    // User should use environment variable for local development
-    // Check if any .dylib files exist to give a helpful error
-    final triples = [
-      'aarch64-apple-darwin',
-      'x86_64-apple-darwin',
-      'aarch64-apple-ios',
-      'aarch64-apple-ios-sim',
-      'x86_64-apple-ios',
-    ];
-
-    for (final triple in triples) {
-      final dylibFile = File('${targetDir.path}/$triple/${config.buildType}/libnobodywho_flutter.dylib');
-      if (dylibFile.existsSync()) {
-        throw Exception(
-          'Found local .dylib files but xcframework is not built.\n'
-          'Run scripts/build_macos.sh or scripts/build_ios.sh to create the xcframework.\n'
-          'Or set NOBODYWHO_FLUTTER_XCFRAMEWORK_PATH to point to your xcframework.'
-        );
-      }
+    // scripts/build_darwin.sh places a locally built xcframework here.
+    final xcframeworkPath = '${pluginDir.path}/darwin/Frameworks/nobodywho_flutter.xcframework';
+    if (Directory(xcframeworkPath).existsSync()) {
+      stderr.writeln('Using local xcframework: $xcframeworkPath');
+      return xcframeworkPath;
     }
     return null;
   }
 
   // For desktop/Android, check for the library file
+  final targetDir = Directory('${nobodywhoDir.path}/target');
+  if (!targetDir.existsSync()) {
+    return null;
+  }
   final mapping = platformMappings[config.platform]?[config.arch];
   if (mapping == null) {
     return null;
@@ -281,8 +265,8 @@ Future<String> downloadFromGitHub(Config config) async {
   if (config.isApplePlatform && config.buildType == 'debug') {
     throw Exception(
       'Debug builds for iOS/macOS are not provided in releases.\n'
-      'For local development, set NOBODYWHO_FLUTTER_XCFRAMEWORK_PATH to point to your xcframework.\n'
-      'You can build it manually from the .a files in target/{triple}/debug/ using xcodebuild.'
+      'Run scripts/build_darwin.sh to build one locally, or set\n'
+      'NOBODYWHO_FLUTTER_XCFRAMEWORK_PATH to point to your xcframework.'
     );
   }
 

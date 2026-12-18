@@ -1,9 +1,11 @@
 framework_name = "nobodywho_flutter.xcframework"
+frameworks_dir = File.join(__dir__, 'Frameworks')
+vendored_framework = File.join(frameworks_dir, framework_name)
 
 # Resolve xcframework using Dart script
 # This supports multiple resolution strategies:
 # 1. Environment variable override (NOBODYWHO_FLUTTER_XCFRAMEWORK_PATH)
-# 2. Local cargo build detection
+# 2. Local build in Frameworks/ (from scripts/build_darwin.sh)
 # 3. Cached download
 # 4. Download from GitHub releases
 
@@ -26,21 +28,23 @@ unless File.exist?(xcframework_path)
   raise "Error: Resolved xcframework path does not exist: #{xcframework_path}"
 end
 
-# Copy the framework to local Frameworks directory
-frameworks_dir = File.join(__dir__, 'Frameworks')
-`
-mkdir -p "#{frameworks_dir}"
-cd "#{frameworks_dir}"
-if [ -d "#{framework_name}" ]
-then
-  echo "Found existing framework. Removing..."
-  rm -rf "#{framework_name}"
-fi
-echo "Copying framework from #{xcframework_path}..."
-# IMPORTANT: Use -R not -r. On macOS, cp -r follows/dereferences symlinks,
-# which breaks the versioned framework bundle structure required for code signing.
-cp -R "#{xcframework_path}" "./#{framework_name}"
-`
+# Copy the framework into the local Frameworks directory, unless it is already
+# there (e.g. a locally built xcframework).
+if File.expand_path(xcframework_path) != File.expand_path(vendored_framework)
+  `
+  mkdir -p "#{frameworks_dir}"
+  cd "#{frameworks_dir}"
+  if [ -d "#{framework_name}" ]
+  then
+    echo "Found existing framework. Removing..."
+    rm -rf "#{framework_name}"
+  fi
+  echo "Copying framework from #{xcframework_path}..."
+  # IMPORTANT: Use -R not -r. On macOS, cp -r follows/dereferences symlinks,
+  # which breaks the versioned framework bundle structure required for code signing.
+  cp -R "#{xcframework_path}" "./#{framework_name}"
+  `
+end
 
 Pod::Spec.new do |s|
   s.name             = 'nobodywho'
