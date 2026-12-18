@@ -26,7 +26,7 @@ val chat2 = Chat(model = model)
 
 NobodyWho takes care of the separation, so your chat histories won't collide or interfere with each other.
 
-You can pass `"auto"` as `modelPath` to select a chat model based on available memory.
+You can pass `"auto"` as `modelPath` to select the smartest chat model that fits this device's memory and is predicted to decode at least 20 tokens per second, the fastest among about equally smart ones, or a small one if none qualifies.
 
 ## Prompts and responses
 

@@ -28,17 +28,6 @@ pub(crate) struct SystemMemory {
 }
 
 impl SystemMemory {
-    /// Free memory for model weights, which llama.cpp can split across RAM and VRAM.
-    pub(crate) fn free(self) -> u64 {
-        self.ram.free + self.vram.map_or(0, |vram| vram.free)
-    }
-
-    /// Free memory, leaving a quarter of the total for the OS and other apps.
-    pub(crate) fn usable(self) -> u64 {
-        let total = self.ram.total + self.vram.map_or(0, |vram| vram.total);
-        self.free().min(total * 3 / 4)
-    }
-
     /// The largest context that fits, with what `n_ctx` needs in the tightest pool and its
     /// free bytes. Each layer's KV cache sits with its layer, and `output_layer_bytes`
     /// (`fixed + per_token * n_ctx`) with the output layer.
@@ -229,9 +218,26 @@ fn read_gguf_model_info(path: &Path) -> Option<GgufModelInfo> {
     })
 }
 
-/// Context size the GPU offload is fitted for. A `Model` is loaded before any context
+/// Context size the GPU offload is fitted for by default. A `Model` is loaded before any context
 /// exists, so we size for the default chat context (`ChatConfig::n_ctx`).
 pub(crate) const FIT_N_CTX: u32 = 4096;
+
+/// What the GPU offload leaves room for: a chat's context, and VRAM the app keeps for itself.
+#[derive(Clone, Copy, Debug)]
+pub struct OffloadFit {
+    pub n_ctx: u32,
+    /// For a discrete GPU (0 on a shared one): kept free on the first GPU, on top of the margin.
+    pub vram_reserve_bytes: u64,
+}
+
+impl Default for OffloadFit {
+    fn default() -> Self {
+        OffloadFit {
+            n_ctx: FIT_N_CTX,
+            vram_reserve_bytes: 0,
+        }
+    }
+}
 
 /// Microbatch size of a chat context; projection models need bigger ones for images.
 fn n_ubatch(has_projection_model: bool) -> u32 {
@@ -240,7 +246,7 @@ fn n_ubatch(has_projection_model: bool) -> u32 {
 
 /// Memory left free on each GPU after the fit, for the compositor, other apps and
 /// driver allocations the dry run can't see.
-const FIT_MARGIN_BYTES: usize = 512 * 1024 * 1024;
+pub(crate) const FIT_MARGIN_BYTES: usize = 512 * 1024 * 1024;
 
 /// Fit GPU offload with llama.cpp's dry run, which counts the context and moves MoE experts to RAM
 /// before whole layers. Returns the fitted params and GPU layers, or `None` if fitting failed.
@@ -249,6 +255,7 @@ pub(crate) fn fit_gpu_offload(
     model_path: &Path,
     mmproj_path: Option<&Path>,
     draft_path: Option<&Path>,
+    fit: OffloadFit,
 ) -> Option<(Pin<Box<LlamaModelParams>>, u32)> {
     let Some(path) = model_path
         .to_str()
@@ -271,13 +278,16 @@ pub(crate) fn fit_gpu_offload(
     // a separate draft model split across all of them.
     let draft_bytes = draft_path.map_or(0, |path| file_size("MTP draft", path));
     let mut margins = vec![FIT_MARGIN_BYTES + draft_bytes; llama_cpp_2::max_devices()];
-    margins[0] += mmproj_path.map_or(0, |path| file_size("mmproj", path));
+    // The app's VRAM reserve, like the mmproj, is kept on the first GPU.
+    margins[0] = margins[0]
+        .saturating_add(mmproj_path.map_or(0, |path| file_size("mmproj", path)))
+        .saturating_add(usize::try_from(fit.vram_reserve_bytes).unwrap_or(usize::MAX));
     // Mirror the context a default Chat creates (see `InferenceEngine::new`). Chats keep only
     // the sliding window of SWA layers; llama.cpp ignores this for models without them.
     let mut cparams = llama_cpp_2::context::params::LlamaContextParams::default()
         .with_swa_full(false)
-        .with_n_ctx(std::num::NonZero::new(FIT_N_CTX))
-        .with_n_batch(FIT_N_CTX)
+        .with_n_ctx(std::num::NonZero::new(fit.n_ctx))
+        .with_n_batch(fit.n_ctx)
         .with_n_ubatch(n_ubatch(mmproj_path.is_some()));
     let mut params = Box::pin(params);
     {
@@ -290,7 +300,7 @@ pub(crate) fn fit_gpu_offload(
             &path,
             &mut cparams,
             &mut margins,
-            FIT_N_CTX,
+            fit.n_ctx,
             4, // GGML_LOG_LEVEL_ERROR
         );
         if let Err(e) = fitted {
@@ -308,7 +318,7 @@ pub(crate) fn fit_gpu_offload(
         gpu_layers,
         n_layers,
         cpu_overrides = cpu_overrides.len(),
-        n_ctx = FIT_N_CTX,
+        n_ctx = fit.n_ctx,
         "Fitted GPU offload with llama.cpp's dry run"
     );
     debug!(?cpu_overrides, "Tensors the fit keeps in RAM");
@@ -519,32 +529,6 @@ mod tests {
     const GIB: u64 = 1024 * 1024 * 1024;
 
     #[test]
-    fn reserves_a_quarter_of_total_memory() {
-        let memory = SystemMemory {
-            ram: Memory {
-                free: 15 * GIB,
-                total: 16 * GIB,
-            },
-            vram: None,
-        };
-        assert_eq!(memory.free(), 15 * GIB);
-        assert_eq!(memory.usable(), 12 * GIB);
-    }
-
-    #[test]
-    fn uses_constrained_available_host_memory() {
-        let memory = SystemMemory {
-            ram: Memory {
-                free: 3 * GIB,
-                total: 16 * GIB,
-            },
-            vram: None,
-        };
-        assert_eq!(memory.free(), 3 * GIB);
-        assert_eq!(memory.usable(), 3 * GIB);
-    }
-
-    #[test]
     fn context_fits_where_its_layers_are() {
         let dedicated = SystemMemory {
             ram: Memory {
@@ -592,21 +576,5 @@ mod tests {
         };
         assert_eq!(fit(full_vram, 0).0, 31.0 * gib / per_token);
         assert_eq!(fit(shared, 33).0, 29.0 * gib / per_token);
-    }
-
-    #[test]
-    fn adds_discrete_gpu_memory() {
-        let memory = SystemMemory {
-            ram: Memory {
-                free: 6 * GIB,
-                total: 8 * GIB,
-            },
-            vram: Some(Memory {
-                free: 7 * GIB,
-                total: 8 * GIB,
-            }),
-        };
-        assert_eq!(memory.free(), 13 * GIB);
-        assert_eq!(memory.usable(), 12 * GIB);
     }
 }

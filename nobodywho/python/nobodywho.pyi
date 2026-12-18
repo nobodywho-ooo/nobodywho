@@ -1024,6 +1024,36 @@ class DecisionAsync:
     async def decide(self, /, *, state: "object", questions: "dict") -> "dict": ...
 
 @final
+class Device:
+    """
+    A device for model selection: this one (`detect_device()`), or an idle one described for a
+    what-if (`Device(...)`), with memory bandwidths from nobodywho's chip table.
+
+    Args:
+        ram_gib: Total RAM in GiB.
+        accelerator: What runs the model: "metal" (Apple silicon), "discrete_gpu",
+            "integrated_gpu" or "cpu".
+        gpu_name: The GPU's name as llama.cpp reports it, e.g. "NVIDIA GeForce RTX 4060 Laptop GPU"
+            or "Apple M4". Used to look up its memory bandwidth.
+        cpu_name: The CPU's name, e.g. "AMD Ryzen AI 7 350". Used to look up the RAM's bandwidth.
+        vram_gib: A discrete GPU's free VRAM in GiB. Ignored for other accelerators.
+        gpu_memory_gib: For "metal" or "integrated_gpu", the RAM in GiB the GPU may use, e.g. Metal's
+            `recommendedMaxWorkingSetSize` (`detect_device()` reads it). Without it, the model may
+            use 80% of the RAM.
+    """
+    def __new__(
+        cls,
+        /,
+        ram_gib: float,
+        accelerator: str = "cpu",
+        gpu_name: str | None = None,
+        cpu_name: str = "unknown CPU",
+        vram_gib: float = 0.0,
+        gpu_memory_gib: float | None = None,
+    ) -> Device: ...
+    def __repr__(self, /) -> str: ...
+
+@final
 class Encoder:
     """
     `Encoder` will let you generate vector representations of text.
@@ -1737,6 +1767,72 @@ class SamplerPresets:
         """
 
 @final
+class Selection:
+    """
+    The model `pick_model` selected, with what decided it.
+    """
+    def __repr__(self, /) -> str: ...
+    def load(
+        self, /, on_download_progress: "typing.Callable[[int, int], None] | None" = None
+    ) -> "Model":
+        """
+        Load the selected model (downloading it on first use), with room on the GPU for `n_ctx`.
+        """
+    @property
+    def memory_gib(self, /) -> float:
+        """
+        Memory at `min_ctx`, in GiB.
+        """
+    @property
+    def model_path(self, /) -> str:
+        """
+        Pass this to `Model(...)`; it is downloaded on first use.
+        """
+    @property
+    def n_ctx(self, /) -> int:
+        """
+        The context size to create chats with: what the memory budget holds, up to `max_ctx` and
+        the model's trained length.
+        """
+    @property
+    def name(self, /) -> str:
+        """
+        The candidate's name, e.g. "Qwen3.5-9B-Q4_K_M".
+        """
+    @property
+    def placement(self, /) -> str:
+        """
+        Where the model runs, e.g. "on the GPU, 5.6 GiB of it in RAM".
+        """
+    @property
+    def predicted_decode_tok_s(self, /) -> float: ...
+    @property
+    def quality(self, /) -> float:
+        """
+        nobodywho's quality score, 0-100.
+        """
+    @property
+    def reason(self, /) -> str:
+        """
+        Why this model: the budget, the prediction, and the smarter models that were rejected.
+        """
+    @property
+    def speed_guessed(self, /) -> bool:
+        """
+        The prediction uses a default bandwidth, because a chip isn't in nobodywho's table.
+        """
+    @property
+    def use_gpu(self, /) -> bool:
+        """
+        Whether the pick may use the GPU; `load()` does the same.
+        """
+    @property
+    def vram_reserve_bytes(self, /) -> int:
+        """
+        VRAM `load()` leaves free, beyond its usual margin.
+        """
+
+@final
 class SpeechToText:
     """
     `SpeechToText` transcribes speech to text using a Whisper ONNX model.
@@ -2036,6 +2132,11 @@ def cosine_similarity(a: Sequence[float], b: Sequence[float]) -> float:
         ValueError: If vectors have different lengths
     """
 
+def detect_device(use_gpu: bool = True) -> "Device":
+    """
+    Detect this device as model selection sees it.
+    """
+
 def download_model(
     model_path: str | PathLike[str],
     headers: dict[str, str] | None = None,
@@ -2068,6 +2169,50 @@ def get_cached_models() -> list[tuple[str, int]]:
 
     Raises:
         RuntimeError: If the cache directory cannot be read
+    """
+
+def pick_model(
+    min_decode_tok_s: float = 20.0,
+    min_ctx: int = 4096,
+    max_ctx: int | None = ...,
+    reserve_bytes: int | None = None,
+    vram_reserve_bytes: int = 0,
+    use_gpu: bool = True,
+    device: Device | None = None,
+) -> "Selection":
+    """
+    Pick a model for this device (or for `device`): among those that fit the memory budget at
+    `min_ctx` and are predicted to decode at least `min_decode_tok_s`, the fastest of those within
+    2 quality points (our scores' noise) of the smartest.
+
+    The RAM budget counts from the device's total RAM, not from what is free right now, so on a
+    desktop the pick doesn't change with what else is open. A discrete GPU's free VRAM comes on
+    top. The context grows into what is left of the memory the model is in (RAM only up to what
+    is free now). A model that spills from VRAM to RAM grows its context while it keeps 90% of
+    its speed at `min_ctx` (and the floor). The predicted speed is with the offload fitted for
+    that context, for a short conversation.
+
+    Args:
+        min_decode_tok_s: Decode speed the model must reach, in tokens per second.
+        min_ctx: The smallest context the app works with. The rest of the budget grows it.
+        max_ctx: The largest context to plan for, by default 32768: the cache is allocated when
+            a chat is created, and longer contexts are slow to fill. None for the model's trained
+            length. At least `min_ctx`.
+        reserve_bytes: RAM to leave for the OS and other apps; the device's own limit (on a Mac,
+            Metal's working-set limit) still applies. By default that limit alone, or without one
+            a fifth of the RAM.
+        vram_reserve_bytes: VRAM to leave free on a discrete GPU, e.g. for a game's rendering,
+            beyond the 0.5 GiB per GPU loading keeps. `selection.load()` keeps it too.
+        use_gpu: Pick and load for the GPU. Defaults to True. With `device`, it only affects loading.
+        device: A `Device` to pick for instead of this one (a what-if).
+
+    Returns:
+        A `Selection`. Load it with `selection.load()`, and create chats with
+        `n_ctx=selection.n_ctx`.
+
+    Raises:
+        RuntimeError: If no model meets the constraints; the message says why each was rejected.
+        ValueError: If a constraint is invalid.
     """
 
 def python_tool(

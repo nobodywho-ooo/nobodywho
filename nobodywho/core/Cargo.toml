@@ -22,6 +22,7 @@ monty = "0.0.23"
 monty-types = "0.0.23"
 bashkit = "0.18.1"
 serde = { version = "1.0.215", features = ["derive"] }
+toml = "0.8"
 chrono = "0.4.39"
 gbnf = { path = "../grammar/gbnf" }
 llguidance = "1.7.5"

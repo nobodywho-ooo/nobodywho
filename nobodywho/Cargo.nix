@@ -10731,6 +10731,10 @@ rec {
             packageId = "tokio-stream";
           }
           {
+            name = "toml";
+            packageId = "toml 0.8.23";
+          }
+          {
             name = "tracing";
             packageId = "tracing";
             features = [ "log" ];
