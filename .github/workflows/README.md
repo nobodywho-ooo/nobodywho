@@ -25,7 +25,7 @@ The one exception is `changesets.yml`, a standalone PR check that validates `.ch
 | `kotlin` | uniffi build + JVM/Android tests + device-test-app compile | `kotlin/`, `testing-apps/kotlin/`, `uniffi/` | main, tag |
 | `js` | uniffi build + RN xcframework + WASM build and tests + `tsc` (package + RN test app) | `js/`, `testing-apps/react-native/`, `uniffi/` | main, tag |
 | `apple_extended` | uniffi visionOS/watchOS device+sim (nightly rust, ORT from source) | — (never path-triggered) | main, tag |
-| `docs` | docusaurus build + Cloudflare Pages deploy | — | main only |
+| `docs` | docusaurus build; Cloudflare Pages deploy on main only, build check elsewhere (`.github/actions/build-docs`) | `docs/` | main, tag |
 | `docs_preview` | docusaurus build + Cloudflare Pages **preview** deploy of the PR branch; link posted on the PR | — (never path-triggered, not part of full CI) | — (`/docs-ci` only) |
 | `device` | on-device tests on real phones (Firebase Test Lab) | — | nightly on main; release tag (that binding only) |
 | `release` | publish PyPI / pub.dev / npm / Maven / Swift | — | release tag |
@@ -117,6 +117,8 @@ swift-ci.yml        Swift tests. kotlin-ci.yml  Kotlin/Android tests. (both gate
 js-ci.yml           WASM build + tests, tsc of the package and the React Native
                     device-test app (gated by run_js).
 docs.yml            Docusaurus deploy: production from main, previews via /docs-ci.
+                    The build steps live in .github/actions/build-docs, which the
+                    docs-check job in build-and-test.yml also runs off main.
 release.yml         Package publish (release tag).
 mobile-device-tests.yml  On-device tests on real phones via Firebase Test Lab.
                     Nightly on main; callable from build-and-test (release gating);

@@ -292,8 +292,8 @@ jobs:
             has_bucket apple_extended && run_apple_extended=true || true
           fi
 
-          # docs: on a full run or a docs/** change. The docs job is ref-gated
-          # to main, so this only actually deploys on a push to main.
+          # docs: on a full run or a docs/** change. The docs job deploys on a
+          # push to main; anywhere else, docs-check only builds.
           run_docs=$(any "$everything" "$p_docs")
 
           # docs_preview: a preview deploy of this branch's docs. Never path- or
