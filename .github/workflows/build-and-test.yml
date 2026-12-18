@@ -152,6 +152,17 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
+  docs-check:
+    # Wherever the docs job doesn't deploy, build the docs to catch broken links.
+    needs: plan
+    if: needs.plan.outputs.run_docs == 'true' && github.ref != 'refs/heads/main' && github.ref != 'refs/heads/deploy-cloudflare-pages'
+    runs-on: warp-ubuntu-latest-x64-2x
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/build-docs
+
   docs-preview:
     # /docs-ci on a PR: deploy this branch's docs as a Cloudflare Pages preview
     # (never production). Dispatch-only, so it only runs for branches in this

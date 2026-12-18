@@ -1,0 +1,24 @@
+name: "Build the docs"
+description: >
+  Builds the Docusaurus site into docs/build. Used by the deploy and by the PR
+  check, so both build the same way. Expects the repository checked out.
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: 26
+        cache: npm
+        cache-dependency-path: docs/package-lock.json
+
+    - name: Install dependencies
+      shell: bash
+      working-directory: ./docs
+      run: npm ci
+
+    - name: Build documentation
+      shell: bash
+      working-directory: ./docs
+      run: npm run build
