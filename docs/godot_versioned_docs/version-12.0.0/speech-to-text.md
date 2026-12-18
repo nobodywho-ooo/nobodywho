@@ -25,7 +25,7 @@ In order to make this work, the buffer needs to be mono i16 PCM samples, as a `P
 of interleaved little-endian bytes. The sample rate can be anything — NobodyWho resamples
 internally to what Whisper expects. Godot's `AudioEffectCapture` yields stereo float frames, so
 feed it through a small conversion first (see
-[Voice Activity Detection](./voice-activity-detection) for a ready-made example).
+[Voice Activity Detection](./voice-activity-detection.md) for a ready-made example).
 
 As with chat, streaming is available, so the transcription can be consumed token by token:
 
@@ -75,5 +75,5 @@ var stt = await NobodyWhoSpeechToText.create("hf://onnx-community/whisper-base",
 For more performance, the `"device"` config key accepts `"cpu"`, `"cuda"`, or `"auto"` (default).
 
 If you're transcribing microphone input, consider pairing this with
-[Voice Activity Detection](./voice-activity-detection) so you only transcribe actual speech
+[Voice Activity Detection](./voice-activity-detection.md) so you only transcribe actual speech
 instead of a fixed-length buffer.

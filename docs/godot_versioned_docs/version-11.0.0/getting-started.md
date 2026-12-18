@@ -40,7 +40,7 @@ Add a `NobodyWhoModel` node to your scene tree.
 Set the model path to point to your GGUF model. 
 ![set model path](/img/godot_model_selection.png)
 
-`model_path` accepts local paths (`res://`, `user://`, or an absolute filesystem path) as well as `huggingface:` / `hf://` references and `https://` URLs that are downloaded and cached on first use. See [Downloading models](./downloading-models) for the full list of supported formats, download progress signals, gated/private models, and inspecting the local cache.
+`model_path` accepts local paths (`res://`, `user://`, or an absolute filesystem path) as well as `huggingface:` / `hf://` references and `https://` URLs that are downloaded and cached on first use. See [Downloading models](./downloading-models.md) for the full list of supported formats, download progress signals, gated/private models, and inspecting the local cache.
 
 ### Knowing when the worker is ready
 

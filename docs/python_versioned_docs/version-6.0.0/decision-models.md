@@ -108,4 +108,4 @@ assert async_result["usage"]["output_tokens"] == 0
 
 ## Configure GPU use
 
-Use the [same model and GPU settings as chat](./chat#gpu).
+Use the [same model and GPU settings as chat](./chat.md#gpu).

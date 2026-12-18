@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const matter = require('gray-matter');
 
-const SITE_URL = 'https://docs.nobodywho.ooo';
+const SITE_URL = 'https://docs.nobodywho.ai';
 const DESCRIPTION =
   'NobodyWho runs LLMs locally in Kotlin, Swift, Python, Flutter, React Native, Expo and Godot. It uses llama.cpp and supports streaming chat, tool calling, embeddings, RAG, speech to text, text to speech, voice activity detection, offline inference, and GPU acceleration.';
 
@@ -62,9 +62,17 @@ function getTitle(filePath, content, frontmatter) {
   return path.basename(filePath, path.extname(filePath));
 }
 
+// Pages are served with a trailing slash (trailingSlash: true); add it to
+// page paths (not files like /llms.txt) so links don't hit a redirect.
+function withTrailingSlash(pathname) {
+  if (pathname.endsWith('/') || /\.[a-z0-9]+$/i.test(pathname)) return pathname;
+  return pathname + '/';
+}
+
 function absoluteDocsUrl({pageUrl, target}) {
   const url = new URL(target, `${SITE_URL}${pageUrl}`);
   url.pathname = url.pathname.replace(/\.mdx?$/, '');
+  if (url.origin === SITE_URL) url.pathname = withTrailingSlash(url.pathname);
   return url.toString();
 }
 
@@ -172,7 +180,7 @@ module.exports = function llmsTxtPlugin(context) {
           const {data: frontmatter, content} = matter(raw);
           const title = getTitle(filePath, content, frontmatter);
           const url = fileToUrl(filePath, dirPath, section.routeBase);
-          const mdUrl = `${SITE_URL}${url}`;
+          const mdUrl = `${SITE_URL}${withTrailingSlash(url)}`;
 
           const normalizedContent = normalizeMarkdown({content, pageUrl: url, title});
 
