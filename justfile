@@ -31,8 +31,8 @@ regen-python clean="false":
 
 [arg("clean", long="require-clean", value="true")]
 regen-flutter clean="false":
-    cd nobodywho/flutter/nobodywho && dart run tool/doctest.dart ../../../docs/docs-flutter --generate-only
-    [ "{{clean}}" != true ] || git diff --exit-code nobodywho/flutter/nobodywho/test/doctest_generated_test.dart || (echo "Flutter doctests are out of date — commit them before pushing" && exit 1)
+    cd nobodywho/flutter && dart run tool/doctest.dart ../../docs/docs-flutter --generate-only
+    [ "{{clean}}" != true ] || git diff --exit-code nobodywho/flutter/test/doctest_generated_test.dart || (echo "Flutter doctests are out of date — commit them before pushing" && exit 1)
 
 [arg("clean", long="require-clean", value="true")]
 ruff clean="false":
@@ -40,7 +40,7 @@ ruff clean="false":
     [ "{{clean}}" != true ] || git diff --exit-code nobodywho/python/ .github/scripts/ || (echo "ruff format made changes — commit them before pushing" && exit 1)
 
 flutter-analyze:
-    cd nobodywho/flutter/nobodywho && flutter analyze lib/
+    cd nobodywho/flutter && flutter analyze lib/
 
 # Forwards `clean`; see `check`.
 testing-apps clean="false": testapp-flutter (testapp-js clean) testapp-kotlin

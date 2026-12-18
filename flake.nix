@@ -53,7 +53,7 @@
 
         # flutter stuff
         nobodywho-flutter = workspace.workspaceMembers.nobodywho-flutter.build;
-        flutter_tests = pkgs.callPackage ./nobodywho/flutter/nobodywho {
+        flutter_tests = pkgs.callPackage ./nobodywho/flutter {
           nobodywho_flutter_rust = nobodywho-flutter;
         };
 

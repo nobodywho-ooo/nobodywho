@@ -47,7 +47,7 @@ dies with no output at all. Pass the cache dir Flutter itself uses:
 
 ## Building against a released version
 
-`pubspec.yaml` path-depends on `../../flutter/nobodywho`, so this app builds
+`pubspec.yaml` path-depends on `../../flutter`, so this app builds
 against the bindings in this repo and needs no override for everyday work. To
 build against the published package instead, add a `pubspec_overrides.yaml` next
 to it (pub's standard override mechanism, and gitignored here):

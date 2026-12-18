@@ -419,7 +419,7 @@ List<File> findMarkdownFiles(String dirPath) {
 void main(List<String> args) async {
   // Resolve paths relative to the script location
   final scriptDir = File(Platform.script.toFilePath()).parent;
-  final packageDir = scriptDir.parent; // flutter/nobodywho
+  final packageDir = scriptDir.parent; // flutter/ (package root)
   final outputPath = '${packageDir.path}/test/doctest_generated_test.dart';
 
   if (args.isEmpty) {

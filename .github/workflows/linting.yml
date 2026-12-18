@@ -78,7 +78,7 @@ jobs:
           version: 3.35.5
 
       - name: "Analyze the Flutter binding"
-        working-directory: ./nobodywho/flutter/nobodywho
+        working-directory: ./nobodywho/flutter
         run: flutter analyze lib/
 
       - name: "Analyze the Flutter device-test app"

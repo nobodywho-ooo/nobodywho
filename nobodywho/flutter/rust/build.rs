@@ -24,7 +24,7 @@ fn main() {
         rust_preamble: Some(
             "use flutter_rust_bridge::Rust2DartSendError;\nuse nobodywho::errors::*;\nuse serde_json::Value;".to_string(),
         ),
-        dart_output: Some("../nobodywho/lib/src/rust".to_string()),
+        dart_output: Some("../lib/src/rust".to_string()),
         dart_entrypoint_class_name: Some("NobodyWho".to_string()),
         stop_on_error: Some(true),
         ..Default::default()
@@ -42,7 +42,7 @@ fn main() {
             "build",
             "--delete-conflicting-outputs",
         ])
-        .current_dir("../nobodywho")
+        .current_dir("..")
         .status()
         .expect("Failed to run dart build_runner");
 

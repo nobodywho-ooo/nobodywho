@@ -22,7 +22,7 @@ Pending user-facing changes live as one file each in `.changeset/` (format in [C
 - `just prepare-release` publishes nothing. It only edits files in the working copy, preparing the release commit. Every binding named in any change file gets a new version, bumped by the highest level any file gives it. Bindings that no change file names are left alone. It:
   - writes the new version to every location listed in `VERSION_FILES` in the script: the binding `Cargo.toml`s, `pyproject.toml`, `pubspec.yaml`, `build.gradle.kts`, `package.json`, both `package-lock.json` fields, the binding entries in `Cargo.lock` and `uv.lock`, the binding entry in the Flutter testing app's `pubspec.lock`, and the Kotlin/Swift install snippets in the docs and README;
   - adds the release's entry to the top of the root `CHANGELOG.md`, covering all released bindings;
-  - if Flutter is released, also adds a Flutter-only `## X.Y.Z` section to `nobodywho/flutter/nobodywho/CHANGELOG.md`. That is a separate file: it ships inside the Flutter package, and pub.dev shows it;
+  - if Flutter is released, also adds a Flutter-only `## X.Y.Z` section to `nobodywho/flutter/CHANGELOG.md`. That is a separate file: it ships inside the Flutter package, and pub.dev shows it;
   - writes per-binding GitHub release notes to the gitignored `nobodywho/changelogs/<binding>-<version>.md`, for review only: each tag's release job renders the same notes itself with `changesets.py notes`;
   - deletes the consumed change files.
 - `just release-tags` lists the `nobodywho-<binding>-vX.Y.Z` tags for the newest `CHANGELOG.md` heading that don't exist yet. `just push-release-tags` creates and pushes them in Step 8.
@@ -155,7 +155,7 @@ git ls-files --others --exclude-standard
   - `nobodywho/Cargo.lock` (python, godot and flutter only) and `nobodywho/python/uv.lock` (python only);
   - `nobodywho/testing-apps/flutter/pubspec.lock` (flutter only), one version line;
   - `CHANGELOG.md` with one new dated entry at the top;
-  - `nobodywho/flutter/nobodywho/CHANGELOG.md` if Flutter is released;
+  - `nobodywho/flutter/CHANGELOG.md` if Flutter is released;
   - every `.changeset/*.md` deleted.
 - **Release notes:** `nobodywho/changelogs/` must not appear at all. It is gitignored and holds the GitHub release notes, which are never committed.
 
@@ -187,9 +187,9 @@ If `nix` is not on PATH:
 
 Commit both files together. The `Cargo.nix` diff can be larger than the version bumps, for example when a prior PR changed `Cargo.lock` without regenerating `Cargo.nix`. That is legitimate; `git log --oneline -- nobodywho/Cargo.lock` shows where it came from.
 
-### 4b. `nobodywho/flutter/nobodywho/pubspec.lock`
+### 4b. `nobodywho/flutter/pubspec.lock`
 
-`pubspec.lock` does not record the package's own version. Still, sync it with any dependency changes that landed since the last release. From `nobodywho/flutter/nobodywho/`:
+`pubspec.lock` does not record the package's own version. Still, sync it with any dependency changes that landed since the last release. From `nobodywho/flutter/`:
 
 ```bash
 flutter pub get

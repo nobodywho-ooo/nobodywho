@@ -6,7 +6,7 @@
 }:
 
 let
-  models = callPackage ../../models.nix { };
+  models = callPackage ../models.nix { };
 in
 flutter.buildFlutterApplication {
   pname = "nobodywho-flutter-tests";
@@ -50,7 +50,7 @@ flutter.buildFlutterApplication {
     export TEST_CROSSENCODER_MODEL="${models.TEST_CROSSENCODER_MODEL}"
     export TEST_DECISION_MODEL="${models.TEST_DECISION_MODEL}"
     export TEST_WHISPER_MODEL="${models.TEST_WHISPER_MODEL}"
-    export TEST_AUDIO_FILE="${../../../assets/sound.mp3}"
+    export TEST_AUDIO_FILE="${../../assets/sound.mp3}"
     # Populate the HuggingFace download cache so doctests that hardcode the
     # whisper repo ID resolve offline (the cache dir + .nobodywho-complete
     # marker short-circuit the network call in core/src/huggingface.rs).
