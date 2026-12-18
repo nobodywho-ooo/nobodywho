@@ -205,7 +205,7 @@ packages:
   nobodywho:
     dependency: "direct main"
     description:
-      path: "../../flutter/nobodywho"
+      path: "../../flutter"
       relative: true
     source: path
     version: "7.0.0"

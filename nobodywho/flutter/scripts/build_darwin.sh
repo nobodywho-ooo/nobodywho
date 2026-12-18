@@ -19,7 +19,7 @@ FLUTTER_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 NOBODYWHO_DIR="$(cd "$FLUTTER_DIR/.." && pwd)"
 TARGET_DIR="$NOBODYWHO_DIR/target"
 WORK_DIR="$TARGET_DIR/xcframework/work"
-OUTPUT_DIR="$FLUTTER_DIR/nobodywho/darwin/Frameworks"
+OUTPUT_DIR="$FLUTTER_DIR/darwin/Frameworks"
 
 PROFILE=debug
 SKIP_BUILD=false

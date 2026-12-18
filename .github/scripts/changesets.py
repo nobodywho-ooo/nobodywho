@@ -38,7 +38,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 CHANGESET_PATH = ".changeset"
 CHANGESET_DIR = ROOT / CHANGESET_PATH
 CHANGELOG = ROOT / "CHANGELOG.md"
-FLUTTER_CHANGELOG = ROOT / "nobodywho/flutter/nobodywho/CHANGELOG.md"
+FLUTTER_CHANGELOG = ROOT / "nobodywho/flutter/CHANGELOG.md"
 # PR labels that waive the check's requirement of a new change file (for PRs that change
 # `nobodywho/`) and ban on changelog edits.
 NO_CHANGELOG_LABEL = "no-changelog"
@@ -127,7 +127,7 @@ VERSION_FILES = {
     "flutter": [
         cargo_toml("nobodywho/flutter/rust/Cargo.toml"),
         # The top-level `version:` key; nested keys are indented, so they don't match.
-        ("nobodywho/flutter/nobodywho/pubspec.yaml", r"(?m)^version: (?P<version>\S+)"),
+        ("nobodywho/flutter/pubspec.yaml", r"(?m)^version: (?P<version>\S+)"),
         cargo_lock("nobodywho-flutter"),
         # The testing app's lock entry for the binding, which it depends on by path; the
         # entry's own keys are indented four spaces, so the match stays inside it.

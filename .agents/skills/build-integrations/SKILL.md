@@ -129,7 +129,7 @@ If the feature requires a test asset (audio file, image, etc.), expose it via an
 
 2. **Count `../` from the `default.nix` file, not the repo root.** The depth varies by binding:
    - `nobodywho/python/default.nix` → `"${../../assets/file}"` (2 levels up to repo root)
-   - `nobodywho/flutter/nobodywho/default.nix` → `"${../../../assets/file}"` (3 levels up)
+   - `nobodywho/flutter/default.nix` → `"${../../assets/file}"` (2 levels up)
 
 **Local Nix blind spot.** `nix flake check` on macOS only evaluates `aarch64-darwin` derivations. All `x86_64-linux` checks — including Flutter tests and the Linux Rust test suite — are invisible locally and only run in CI. If a Linux-only failure needs investigation, it must be pushed and observed in CI.
 

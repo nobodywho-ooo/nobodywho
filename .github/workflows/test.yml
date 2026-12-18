@@ -30,18 +30,18 @@ jobs:
           version: 3.35.5
 
       - name: Generate doctest file
-        working-directory: nobodywho/flutter/nobodywho
-        run: dart run tool/doctest.dart ../../../docs/docs-flutter --generate-only
+        working-directory: nobodywho/flutter
+        run: dart run tool/doctest.dart ../../docs/docs-flutter --generate-only
 
       - name: Check if generated tests are up to date
         run: |
-          if git diff --quiet nobodywho/flutter/nobodywho/test/doctest_generated_test.dart; then
+          if git diff --quiet nobodywho/flutter/test/doctest_generated_test.dart; then
             echo "✅ Generated doctests are up to date"
           else
             echo "❌ Generated doctests are out of date!"
             echo ""
             echo "Please run the following command and commit the changes:"
-            echo "dart run tool/doctest.dart ../../../docs/docs-flutter --generate-only"
+            echo "dart run tool/doctest.dart ../../docs/docs-flutter --generate-only"
             exit 1
           fi
 
@@ -123,7 +123,7 @@ jobs:
           curl -L --fail --progress-bar https://huggingface.co/unsloth/gemma-3-4b-it-GGUF/resolve/main/mmproj-F16.gguf -o models/mmproj-gemma-3-f16.gguf
 
       - name: Run Flutter multimodal tests
-        working-directory: ./nobodywho/flutter/nobodywho
+        working-directory: ./nobodywho/flutter
         env:
           TEST_MULTIMODAL_MODEL: ${{ github.workspace }}/models/gemma-3-4b-it-Q4_K_M.gguf
           TEST_MULTIMODAL_MMPROJ: ${{ github.workspace }}/models/mmproj-gemma-3-f16.gguf
@@ -180,7 +180,7 @@ jobs:
           curl -L --fail --progress-bar "$WHISPER_BASE/preprocessor_config.json"       -o models/whisper-base/preprocessor_config.json
 
       - name: Run Flutter SpeechToText tests
-        working-directory: ./nobodywho/flutter/nobodywho
+        working-directory: ./nobodywho/flutter
         env:
           TEST_WHISPER_MODEL: ${{ github.workspace }}/models/whisper-base
           TEST_AUDIO_FILE: ${{ github.workspace }}/assets/sound.mp3

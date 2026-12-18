@@ -88,7 +88,7 @@ class NobodyWho
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
         stem: 'nobodywho_flutter',
-        ioDirectory: '../rust/target/release/',
+        ioDirectory: 'rust/target/release/',
         webPrefix: 'pkg/',
         wasmBindgenName: 'wasm_bindgen',
       );

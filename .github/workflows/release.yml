@@ -236,11 +236,11 @@ jobs:
       - uses: flutter-actions/setup-pubdev-credentials@v1
 
       - name: "Install dependencies"
-        working-directory: nobodywho/flutter/nobodywho
+        working-directory: nobodywho/flutter
         run: dart pub get
 
       - name: "Publish to pub.dev"
-        working-directory: nobodywho/flutter/nobodywho
+        working-directory: nobodywho/flutter
         run: dart pub publish --force
 
   # Create GitHub Release with native binaries, then publish to npm.

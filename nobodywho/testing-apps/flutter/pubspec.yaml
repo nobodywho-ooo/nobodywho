@@ -16,7 +16,7 @@ dependencies:
   # coverage before it ships. The released-package CI job writes a
   # pubspec_overrides.yaml pinning the published version instead (see README).
   nobodywho:
-    path: ../../flutter/nobodywho
+    path: ../../flutter
 
 dev_dependencies:
   flutter_test:

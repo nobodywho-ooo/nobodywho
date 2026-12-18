@@ -410,7 +410,7 @@ jobs:
           packages: "platform-tools platforms;android-35 build-tools;34.0.0"
 
       # The committed pubspec already path-depends on
-      # ../../flutter/nobodywho, so the branch bindings are what this job gets
+      # ../../flutter, so the branch bindings are what this job gets
       # by default. The `flutter-released` job is the one that overrides.
       - name: "Resolve dependencies"
         working-directory: ./nobodywho/testing-apps/flutter

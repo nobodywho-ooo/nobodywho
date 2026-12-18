@@ -190,9 +190,8 @@ String? checkLocalBuild(Config config) {
   // Find the script directory (tool/) and navigate to workspace root
   final scriptFile = File(Platform.script.toFilePath());
   final toolDir = scriptFile.parent;
-  final pluginDir = toolDir.parent; // nobodywho/
-  final flutterDir = pluginDir.parent; // flutter/
-  final nobodywhoDir = flutterDir.parent; // nobodywho/
+  final pluginDir = toolDir.parent; // flutter/ (package root)
+  final nobodywhoDir = pluginDir.parent; // nobodywho/ (repo root)
 
   if (config.platform == 'darwin') {
     // scripts/build_darwin.sh places a locally built xcframework here.
