@@ -291,6 +291,7 @@ pub(crate) fn fit_gpu_offload(
             &mut cparams,
             &mut margins,
             FIT_N_CTX,
+            None,
             4, // GGML_LOG_LEVEL_ERROR
         );
         if let Err(e) = fitted {
