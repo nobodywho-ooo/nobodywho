@@ -307,13 +307,8 @@ impl JsonSchemaConverter {
             .ok_or_else(|| JsonSchemaError::UnresolvedRef(ref_str.to_string()))?;
 
         // Generate a rule name from the ref
-        let rule_name = ref_str
-            .rsplit('/')
-            .next()
-            .unwrap_or("ref")
-            .to_lowercase()
-            .replace('_', "-");
-        let rule_name = self.next_rule_name(&rule_name);
+        let rule_name = ref_str.rsplit('/').next().unwrap_or("ref").to_lowercase();
+        let rule_name = self.next_rule_name(&rule_name_part(&rule_name));
 
         // Mark as converted before recursing to handle circular refs
         self.converted_refs
@@ -759,7 +754,7 @@ impl JsonSchemaConverter {
 
         for (prop_name, prop_schema) in properties {
             let prop_expr = self.convert_schema(prop_schema)?;
-            let rule_name = self.next_rule_name(&format!("prop-{}", prop_name.replace('_', "-")));
+            let rule_name = self.next_rule_name(&format!("prop-{}", rule_name_part(prop_name)));
             self.declarations
                 .push(GbnfDeclaration::new(rule_name.clone(), prop_expr));
             prop_rules.push((
@@ -790,10 +785,12 @@ impl JsonSchemaConverter {
         }
 
         // Optional defined properties
+        let mut opt_rules: Vec<(String, String)> = Vec::new();
         for (prop_name, prop_rule_name, _) in &optional_props {
-            let opt_rule_name =
-                self.next_rule_name(&format!("opt-{}", prop_name.replace('_', "-")));
+            let opt_rule_name = self.next_rule_name(&format!("opt-{}", rule_name_part(prop_name)));
 
+            // Each optional carries its own leading comma when something may
+            // already have been emitted before it.
             let mut opt_parts = if has_content {
                 Self::comma_separator()
             } else {
@@ -805,27 +802,71 @@ impl JsonSchemaConverter {
                 opt_rule_name.clone(),
                 Expr::Sequence(opt_parts),
             ));
-
-            obj_parts.push(Expr::Quantified {
-                expr: Box::new(Expr::NonTerminal(opt_rule_name)),
-                quantifier: Quantifier::Optional,
-            });
+            opt_rules.push((opt_rule_name, prop_rule_name.clone()));
         }
 
-        // Additional properties
-        if let Some(add_schema) = additional_schema {
-            let add_prop_rule = self.create_additional_prop_rule(add_schema)?;
+        let additional_rule = match additional_schema {
+            Some(add_schema) => Some(self.create_additional_prop_rule(add_schema)?),
+            None => None,
+        };
+        // (ws "," ws additional-prop)*
+        let additional_tail = |rule: &str| Expr::Quantified {
+            expr: Box::new(Expr::Sequence(vec![
+                Expr::NonTerminal("ws".to_string()),
+                Expr::Characters(",".to_string()),
+                Expr::NonTerminal("ws".to_string()),
+                Expr::NonTerminal(rule.to_string()),
+            ])),
+            quantifier: Quantifier::ZeroOrMore,
+        };
 
-            // (ws "," ws additional-prop)*
-            obj_parts.push(Expr::Quantified {
-                expr: Box::new(Expr::Sequence(vec![
-                    Expr::NonTerminal("ws".to_string()),
-                    Expr::Characters(",".to_string()),
-                    Expr::NonTerminal("ws".to_string()),
-                    Expr::NonTerminal(add_prop_rule),
-                ])),
-                quantifier: Quantifier::ZeroOrMore,
-            });
+        if has_content {
+            for (opt_rule_name, _) in &opt_rules {
+                obj_parts.push(opt(nt(opt_rule_name)));
+            }
+            if let Some(rule) = &additional_rule {
+                obj_parts.push(additional_tail(rule));
+            }
+        } else if !opt_rules.is_empty() || additional_rule.is_some() {
+            // No required property: the first property that is actually
+            // emitted must not carry a leading comma, so build
+            //   first-i ::= kv-i opt-(i+1)? ... opt-n? additional* | first-(i+1)
+            // from the last optional backwards (the optional rules above were
+            // built without a comma, which is right only for the first one).
+            let mut comma_rules: Vec<String> = Vec::new();
+            for (i, (_, prop_rule_name)) in opt_rules.iter().enumerate() {
+                let name = self.next_rule_name(&format!(
+                    "opt-comma-{}",
+                    rule_name_part(&optional_props[i].0)
+                ));
+                let mut parts = Self::comma_separator();
+                parts.extend(Self::property_kv(&optional_props[i].0, prop_rule_name));
+                self.declarations
+                    .push(GbnfDeclaration::new(name.clone(), Expr::Sequence(parts)));
+                comma_rules.push(name);
+            }
+
+            // Alternatives for "the first emitted property is number i".
+            let mut alternatives: Vec<Expr> = Vec::new();
+            for (i, (opt_rule_name, _)) in opt_rules.iter().enumerate() {
+                let mut parts = vec![nt(opt_rule_name)];
+                for comma_rule in &comma_rules[i + 1..] {
+                    parts.push(opt(nt(comma_rule)));
+                }
+                if let Some(rule) = &additional_rule {
+                    parts.push(additional_tail(rule));
+                }
+                alternatives.push(Expr::Sequence(parts));
+            }
+            if let Some(rule) = &additional_rule {
+                alternatives.push(Expr::Sequence(vec![nt(rule), additional_tail(rule)]));
+            }
+            let body_rule = self.next_rule_name("first-prop");
+            self.declarations.push(GbnfDeclaration::new(
+                body_rule.clone(),
+                Expr::Alternation(alternatives),
+            ));
+            obj_parts.push(opt(nt(&body_rule)));
         }
 
         obj_parts.push(Expr::NonTerminal("ws".to_string()));
@@ -937,6 +978,14 @@ impl Default for JsonSchemaConverter {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Reduce an arbitrary schema name to characters valid in a GBNF rule name
+/// (`[a-zA-Z0-9-]`); uniqueness comes from the counter suffix.
+fn rule_name_part(name: &str) -> String {
+    name.chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect()
 }
 
 /// Escape a string for use in JSON
@@ -1378,6 +1427,71 @@ mod tests {
         assert!(gbnf.contains("json-integer"));
         // Should have json-null for nullable types
         assert!(gbnf.contains("json-null"));
+    }
+
+    /// Every rule name on the left of `::=` must use only `[a-zA-Z0-9-]`,
+    /// which is all llama.cpp's GBNF parser accepts.
+    fn assert_valid_rule_names(gbnf: &str) {
+        for line in gbnf.lines() {
+            let name = line.split(" ::= ").next().unwrap();
+            assert!(
+                name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'),
+                "invalid GBNF rule name {name:?} in:\n{gbnf}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_property_names_with_dots_and_unicode_give_valid_rule_names() {
+        let schema = r#"{
+            "type": "object",
+            "properties": {
+                "user.name": {"type": "string"},
+                "caf\u00e9": {"type": "string"},
+                "first_name": {"type": "string"}
+            },
+            "required": ["user.name", "caf\u00e9"]
+        }"#;
+        let grammar = json_schema_to_grammar(schema, "root").unwrap();
+        assert_valid_rule_names(grammar.as_str());
+    }
+
+    #[test]
+    fn test_def_names_with_dots_give_valid_rule_names() {
+        let schema = r##"{
+            "$ref": "#/$defs/My.Type",
+            "$defs": {"My.Type": {"type": "string"}}
+        }"##;
+        let grammar = json_schema_to_grammar(schema, "root").unwrap();
+        assert_valid_rule_names(grammar.as_str());
+    }
+
+    #[test]
+    fn test_all_optional_properties_are_comma_separated() {
+        let schema = r#"{
+            "type": "object",
+            "properties": {
+                "a": {"type": "integer"},
+                "b": {"type": "integer"}
+            }
+        }"#;
+        let grammar = json_schema_to_grammar(schema, "root").unwrap();
+        let gbnf = grammar.as_str();
+        // `b` must not be glued to `a` without a comma (`{"a":1"b":2}`)
+        let object_line = gbnf.lines().find(|l| l.starts_with("object-")).unwrap();
+        assert!(
+            !object_line.contains("opt-a") || !object_line.contains("opt-b"),
+            "{gbnf}"
+        );
+        // the first emitted property has no leading comma ...
+        let opt_a = gbnf.lines().find(|l| l.starts_with("opt-a-")).unwrap();
+        assert!(!opt_a.contains("\",\""), "{gbnf}");
+        // ... and a later one skipped-to has one
+        let comma_b = gbnf
+            .lines()
+            .find(|l| l.starts_with("opt-comma-b-"))
+            .unwrap();
+        assert!(comma_b.contains(r#"ws "," ws"#), "{gbnf}");
     }
 
     #[test]
