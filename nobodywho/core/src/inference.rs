@@ -1,6 +1,6 @@
 //! Generic inference pipeline, independent of chat history.
 
-use crate::chat::ChatSampler;
+use crate::chat::{ChatSampler, EvalCallback};
 use crate::errors::{
     ContextSyncError, DecodingError, InitWorkerError, MultimodalError, ReadError, RollbackError,
 };
@@ -259,6 +259,8 @@ pub(crate) struct InferenceEngine<'a> {
     /// max context length (on machine with unified memory: checkpoints use cpu ram),
     /// while not being useful in standard use cases.
     prefix_checkpoint: Option<Checkpoint>,
+    /// Whether an eval callback watches the forward passes.
+    has_eval_callback: bool,
 }
 
 impl<'a> InferenceEngine<'a> {
@@ -269,6 +271,7 @@ impl<'a> InferenceEngine<'a> {
         mtp: Option<crate::chat::MtpConfig>,
         n_threads: Option<u32>,
         pooling_type: LlamaPoolingType,
+        eval_callback: Option<Arc<EvalCallback>>,
     ) -> Result<Self, InitWorkerError> {
         let projection_model = model.projection_model.as_ref();
 
@@ -314,6 +317,13 @@ impl<'a> InferenceEngine<'a> {
             // Lets recurrent models roll back rejected MTP drafts; llama.cpp ignores it for
             // architectures that can't.
             .with_n_rs_seq(mtp.as_ref().map_or(0, |mtp| mtp.k_max));
+        let has_eval_callback = eval_callback.is_some();
+        let ctx_params = match eval_callback {
+            Some(callback) => {
+                ctx_params.with_eval_callback(move |tensor, ask| callback(tensor.cast(), ask))
+            }
+            None => ctx_params,
+        };
 
         let ctx = model
             .language_model
@@ -361,7 +371,7 @@ impl<'a> InferenceEngine<'a> {
 
         let tokenizer = Tokenizer::new(&model.language_model, projection_model);
 
-        Ok(InferenceEngine::new_raw(
+        let mut engine = InferenceEngine::new_raw(
             &model.language_model,
             engine_ctx,
             projection_model,
@@ -372,7 +382,9 @@ impl<'a> InferenceEngine<'a> {
             tokenizer,
             use_embeddings,
             n_swa,
-        ))
+        );
+        engine.has_eval_callback = has_eval_callback;
+        Ok(engine)
     }
 
     fn new_raw(
@@ -403,6 +415,7 @@ impl<'a> InferenceEngine<'a> {
             n_swa,
             checkpoint: None,
             prefix_checkpoint: None,
+            has_eval_callback: false,
         }
     }
 
@@ -838,9 +851,12 @@ impl<'a> InferenceEngine<'a> {
         let cached = self.kv_mirror().n_tokens();
         let diverge = find_chunks_prefix_difference(&self.kv_mirror, &target);
         let mut kept = self.remove_kv_cache_suffix(diverge)?;
-        if kept == end && kept < cached {
-            // The target ends inside the cache, whose logits are for a token we just
-            // removed. Read the last token again to get its logits.
+        // If the cache already holds the whole target, nothing is left to read. In two cases
+        // we want to clear the last token from the cache:
+        // 1. To replace the logits of a token that is no longer included.
+        // 2. To force the last token to be calculated again so a callback can run on the
+        //    activations.
+        if kept == end && (kept < cached || self.has_eval_callback) {
             kept = self.remove_kv_cache_suffix(end - 1)?;
         }
 
