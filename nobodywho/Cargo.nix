@@ -9015,8 +9015,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/utilityai/llama-cpp-rs.git";
-          rev = "9c3b094c193a9376dbab40ae5356449df679dfef";
-          sha256 = "1zwd2zy8qqcr2ljcsc0d3cypanvj0wg4zg2k45ghscpqw4643n6h";
+          rev = "6edb00fcd64aae49e81687e9f1b3e8634a403e38";
+          sha256 = "0lc4ra4bij4yk6xky7i0l45hfsvdpp7jnhkyldlva1qfn6iiv34h";
         };
         libName = "llama_cpp_2";
         dependencies = [
@@ -9027,10 +9027,12 @@ rec {
           {
             name = "llama-cpp-sys-2";
             packageId = "llama-cpp-sys-2";
+            usesDefaultFeatures = false;
           }
           {
             name = "llama-cpp-sys-2";
             packageId = "llama-cpp-sys-2";
+            usesDefaultFeatures = false;
             target = { target, features }: (("macos" == target."os" or null) && (("aarch64" == target."arch" or null) || ("arm64" == target."arch" or null)));
             features = [ "metal" ];
           }
@@ -9051,10 +9053,6 @@ rec {
           {
             name = "tracing";
             packageId = "tracing";
-          }
-          {
-            name = "tracing-core";
-            packageId = "tracing-core";
           }
         ];
         features = {
@@ -9090,8 +9088,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/utilityai/llama-cpp-rs.git";
-          rev = "9c3b094c193a9376dbab40ae5356449df679dfef";
-          sha256 = "1zwd2zy8qqcr2ljcsc0d3cypanvj0wg4zg2k45ghscpqw4643n6h";
+          rev = "6edb00fcd64aae49e81687e9f1b3e8634a403e38";
+          sha256 = "0lc4ra4bij4yk6xky7i0l45hfsvdpp7jnhkyldlva1qfn6iiv34h";
         };
         libName = "llama_cpp_sys_2";
         buildDependencies = [
@@ -9112,10 +9110,6 @@ rec {
             name = "glob";
             packageId = "glob";
           }
-          {
-            name = "walkdir";
-            packageId = "walkdir";
-          }
         ];
         features = {
           "cuda-no-vmm" = [ "cuda" ];
@@ -9124,7 +9118,7 @@ rec {
           "static-openmp" = [ "openmp" ];
           "system-ggml-static" = [ "system-ggml" ];
         };
-        resolvedDefaultFeatures = [ "common" "default" "metal" "mtmd" "opencl" "openmp" "static-stdcxx" "vulkan" ];
+        resolvedDefaultFeatures = [ "common" "metal" "mtmd" "opencl" "openmp" "static-stdcxx" "vulkan" ];
       };
       "llguidance" = rec {
         crateName = "llguidance";
@@ -19501,7 +19495,7 @@ rec {
         dependencies = [
           {
             name = "windows-sys";
-            packageId = "windows-sys 0.48.0";
+            packageId = "windows-sys 0.52.0";
             target = { target, features }: (target."windows" or false);
             features = [ "Win32_Foundation" "Win32_Storage_FileSystem" "Win32_System_Console" "Win32_System_SystemInformation" ];
           }
@@ -19948,7 +19942,7 @@ rec {
           "Win32_Web" = [ "Win32" ];
           "Win32_Web_InternetExplorer" = [ "Win32_Web" ];
         };
-        resolvedDefaultFeatures = [ "Win32" "Win32_Foundation" "Win32_Networking" "Win32_Networking_WinSock" "Win32_Security" "Win32_Storage" "Win32_Storage_FileSystem" "Win32_System" "Win32_System_Console" "Win32_System_IO" "Win32_System_Pipes" "Win32_System_SystemInformation" "Win32_System_Threading" "Win32_System_WindowsProgramming" "default" ];
+        resolvedDefaultFeatures = [ "Win32" "Win32_Foundation" "Win32_Networking" "Win32_Networking_WinSock" "Win32_Security" "Win32_Storage" "Win32_Storage_FileSystem" "Win32_System" "Win32_System_IO" "Win32_System_Pipes" "Win32_System_Threading" "Win32_System_WindowsProgramming" "default" ];
       };
       "windows-sys 0.52.0" = rec {
         crateName = "windows-sys";
@@ -20196,7 +20190,7 @@ rec {
           "Win32_Web" = [ "Win32" ];
           "Win32_Web_InternetExplorer" = [ "Win32_Web" ];
         };
-        resolvedDefaultFeatures = [ "Win32" "Win32_Foundation" "Win32_System" "Win32_System_Threading" "default" ];
+        resolvedDefaultFeatures = [ "Win32" "Win32_Foundation" "Win32_Storage" "Win32_Storage_FileSystem" "Win32_System" "Win32_System_Console" "Win32_System_SystemInformation" "Win32_System_Threading" "default" ];
       };
       "windows-sys 0.61.2" = rec {
         crateName = "windows-sys";

@@ -2863,7 +2863,7 @@ dependencies = [
 [[package]]
 name = "llama-cpp-2"
 version = "0.1.162"
-source = "git+https://github.com/utilityai/llama-cpp-rs.git#9c3b094c193a9376dbab40ae5356449df679dfef"
+source = "git+https://github.com/utilityai/llama-cpp-rs.git?rev=6edb00fcd64aae49e81687e9f1b3e8634a403e38#6edb00fcd64aae49e81687e9f1b3e8634a403e38"
 dependencies = [
  "enumflags2",
  "llama-cpp-sys-2",
@@ -2871,19 +2871,17 @@ dependencies = [
  "thiserror 2.0.21",
  "toktrie",
  "tracing",
- "tracing-core",
 ]
 
 [[package]]
 name = "llama-cpp-sys-2"
 version = "0.1.162"
-source = "git+https://github.com/utilityai/llama-cpp-rs.git#9c3b094c193a9376dbab40ae5356449df679dfef"
+source = "git+https://github.com/utilityai/llama-cpp-rs.git?rev=6edb00fcd64aae49e81687e9f1b3e8634a403e38#6edb00fcd64aae49e81687e9f1b3e8634a403e38"
 dependencies = [
  "cc",
  "cmake",
  "find_cuda_helper",
  "glob",
- "walkdir",
 ]
 
 [[package]]
@@ -6140,7 +6138,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.48.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

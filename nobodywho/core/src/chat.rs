@@ -5088,10 +5088,10 @@ mod tests {
     /// Prompt tokens llama.cpp decodes during `turn`; generated tokens aren't counted.
     fn prompt_tokens_decoded(chat: &mut Chat, turn: impl FnOnce(&mut Chat)) -> i32 {
         // llama.cpp counts a decode once it finishes, which reading the logits waits for.
-        let _ = chat.engine().ctx.get_logits();
+        let _ = chat.engine().ctx.logits();
         chat.engine_mut(|e| e.ctx.reset_timings());
         turn(chat);
-        let _ = chat.engine().ctx.get_logits();
+        let _ = chat.engine().ctx.logits();
         chat.engine_mut(|e| e.ctx.timings()).n_p_eval()
     }
 

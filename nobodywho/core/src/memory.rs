@@ -1,5 +1,6 @@
 use crate::errors::{MemoryDetectionError, MemoryError};
 use crate::host_memory;
+use crate::llm::LLAMA_BACKEND;
 use llama_cpp_2::model::params::LlamaModelParams;
 use std::path::Path;
 use std::pin::Pin;
@@ -96,7 +97,7 @@ fn device_free(d: &llama_cpp_2::LlamaBackendDevice) -> u64 {
 }
 
 fn backend_devices() -> Vec<llama_cpp_2::LlamaBackendDevice> {
-    llama_cpp_2::list_llama_ggml_backend_devices()
+    llama_cpp_2::list_llama_ggml_backend_devices(&LLAMA_BACKEND)
 }
 
 /// Avoid the observed Adreno Q4_K shader abort (llama.cpp#12421), except Turnip.
@@ -291,6 +292,7 @@ pub(crate) fn fit_gpu_offload(
             &mut cparams,
             &mut margins,
             FIT_N_CTX,
+            None,
             4, // GGML_LOG_LEVEL_ERROR
         );
         if let Err(e) = fitted {
