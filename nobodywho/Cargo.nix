@@ -9015,8 +9015,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/utilityai/llama-cpp-rs.git";
-          rev = "e01797fea638ce54d2bea1ea10bcf5c0f0e8fcc1";
-          sha256 = "0zpfc475fja6nrq4jhzs95986f9ngy2ws5kk1bar04gkpv5d2k88";
+          rev = "6edb00fcd64aae49e81687e9f1b3e8634a403e38";
+          sha256 = "0lc4ra4bij4yk6xky7i0l45hfsvdpp7jnhkyldlva1qfn6iiv34h";
         };
         libName = "llama_cpp_2";
         dependencies = [
@@ -9054,10 +9054,6 @@ rec {
             name = "tracing";
             packageId = "tracing";
           }
-          {
-            name = "tracing-core";
-            packageId = "tracing-core";
-          }
         ];
         features = {
           "android-shared-stdcxx" = [ "llama-cpp-sys-2/shared-stdcxx" ];
@@ -9092,8 +9088,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/utilityai/llama-cpp-rs.git";
-          rev = "e01797fea638ce54d2bea1ea10bcf5c0f0e8fcc1";
-          sha256 = "0zpfc475fja6nrq4jhzs95986f9ngy2ws5kk1bar04gkpv5d2k88";
+          rev = "6edb00fcd64aae49e81687e9f1b3e8634a403e38";
+          sha256 = "0lc4ra4bij4yk6xky7i0l45hfsvdpp7jnhkyldlva1qfn6iiv34h";
         };
         libName = "llama_cpp_sys_2";
         buildDependencies = [

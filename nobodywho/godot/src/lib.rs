@@ -55,29 +55,8 @@ static LEVEL_HANDLE: std::sync::Mutex<
     Option<tracing_subscriber::reload::Handle<Targets, tracing_subscriber::Registry>>,
 > = std::sync::Mutex::new(None);
 
-fn base_directive(level: tracing::Level) -> LevelFilter {
-    match level {
-        tracing::Level::TRACE => LevelFilter::TRACE,
-        tracing::Level::DEBUG => LevelFilter::DEBUG,
-        tracing::Level::INFO => LevelFilter::INFO,
-        tracing::Level::WARN => LevelFilter::WARN,
-        tracing::Level::ERROR => LevelFilter::ERROR,
-    }
-}
-
-// Llama logs are noisy; raise the bar so only higher-severity ones show through.
-fn llama_log_threshold(level: tracing::Level) -> LevelFilter {
-    match level {
-        tracing::Level::TRACE => LevelFilter::TRACE,
-        tracing::Level::DEBUG => LevelFilter::INFO,
-        tracing::Level::INFO => LevelFilter::WARN,
-        tracing::Level::WARN => LevelFilter::WARN,
-        tracing::Level::ERROR => LevelFilter::ERROR,
-    }
-}
-
 pub fn set_log_level(level_str: &str) {
-    let level: tracing::Level = match level_str.to_uppercase().parse() {
+    let level: LevelFilter = match level_str.to_uppercase().parse() {
         Ok(level) => level,
         Err(e) => {
             godot_error!("Invalid log level '{level_str}': {e}");
@@ -86,12 +65,7 @@ pub fn set_log_level(level_str: &str) {
     };
 
     INIT.call_once(|| {
-        // XXX: uncommented for now because this seems to cause a suspicious crash
-        // nobodywho::send_llamacpp_logs_to_tracing();
-
-        let mut targets = Targets::new().with_default(base_directive(level));
-        targets = targets.with_target("llama-cpp-2", llama_log_threshold(level));
-
+        let targets = Targets::new().with_default(level);
         let (filter, handle) = tracing_subscriber::reload::Layer::new(targets);
         *LEVEL_HANDLE.lock().unwrap() = Some(handle);
 
@@ -108,8 +82,7 @@ pub fn set_log_level(level_str: &str) {
     });
 
     if let Some(handle) = &*LEVEL_HANDLE.lock().unwrap() {
-        let mut targets = Targets::new().with_default(base_directive(level));
-        targets = targets.with_target("llama-cpp-2", llama_log_threshold(level));
+        let targets = Targets::new().with_default(level);
         let _ = handle.modify(|new_targets| *new_targets = targets);
     }
 }
@@ -133,7 +106,7 @@ pub struct NobodyWho {
 #[godot_api]
 impl NobodyWho {
     /// Sets the global NobodyWho log level. One of
-    /// "TRACE", "DEBUG", "INFO", "WARN", "ERROR".
+    /// "TRACE", "DEBUG", "INFO", "WARN", "ERROR" or "OFF".
     #[func]
     fn set_log_level(level: GString) {
         set_log_level(&level.to_string());

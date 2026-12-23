@@ -2863,7 +2863,7 @@ dependencies = [
 [[package]]
 name = "llama-cpp-2"
 version = "0.1.162"
-source = "git+https://github.com/utilityai/llama-cpp-rs.git?rev=e01797fea638ce54d2bea1ea10bcf5c0f0e8fcc1#e01797fea638ce54d2bea1ea10bcf5c0f0e8fcc1"
+source = "git+https://github.com/utilityai/llama-cpp-rs.git?rev=6edb00fcd64aae49e81687e9f1b3e8634a403e38#6edb00fcd64aae49e81687e9f1b3e8634a403e38"
 dependencies = [
  "enumflags2",
  "llama-cpp-sys-2",
@@ -2871,13 +2871,12 @@ dependencies = [
  "thiserror 2.0.21",
  "toktrie",
  "tracing",
- "tracing-core",
 ]
 
 [[package]]
 name = "llama-cpp-sys-2"
 version = "0.1.162"
-source = "git+https://github.com/utilityai/llama-cpp-rs.git?rev=e01797fea638ce54d2bea1ea10bcf5c0f0e8fcc1#e01797fea638ce54d2bea1ea10bcf5c0f0e8fcc1"
+source = "git+https://github.com/utilityai/llama-cpp-rs.git?rev=6edb00fcd64aae49e81687e9f1b3e8634a403e38#6edb00fcd64aae49e81687e9f1b3e8634a403e38"
 dependencies = [
  "cc",
  "cmake",

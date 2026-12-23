@@ -5245,18 +5245,12 @@ pub mod nobodywhopython {
 
             let metadata = event.metadata();
 
-            // Force all llama-cpp logs to TRACE level
-            let level = if metadata.target().contains("llama") || metadata.target().contains("ggml")
-            {
-                log::Level::Trace
-            } else {
-                match *metadata.level() {
-                    tracing::Level::ERROR => log::Level::Error,
-                    tracing::Level::WARN => log::Level::Warn,
-                    tracing::Level::INFO => log::Level::Info,
-                    tracing::Level::DEBUG => log::Level::Debug,
-                    tracing::Level::TRACE => log::Level::Trace,
-                }
+            let mut level = match *metadata.level() {
+                tracing::Level::ERROR => log::Level::Error,
+                tracing::Level::WARN => log::Level::Warn,
+                tracing::Level::INFO => log::Level::Info,
+                tracing::Level::DEBUG => log::Level::Debug,
+                tracing::Level::TRACE => log::Level::Trace,
             };
 
             // Visitor that captures all fields, not just the message
@@ -5306,6 +5300,19 @@ pub mod nobodywhopython {
             // Add the main message
             if let Some(message) = visitor.message {
                 log_msg.push_str(&message);
+
+                // llama.cpp has some warnings that we'd like to make less verbose
+                // for now.
+                // FIXME(madsmtm): Fix these warnings instead!
+                if (metadata.target() == "llama.cpp" || metadata.target() == "ggml")
+                    && (message.contains("control-looking token")
+                        || message
+                            .contains("'</s>' is a normal token here, removing it from EOG list")
+                        || message.contains("model default pooling_type is")
+                        || message.contains("check_double_bos_eos"))
+                {
+                    level = log::Level::Debug;
+                }
             }
 
             // Add structured fields
@@ -5354,11 +5361,7 @@ pub mod nobodywhopython {
         // Try to set the global subscriber, ignore if already set (e.g., in tests)
         let _ = tracing::subscriber::set_global_default(subscriber);
 
-        // STEP 3: Route llamacpp logs to tracing dispatcher
-        // Flow: llamacpp -> tracing -> LogForwardingLayer -> log crate -> pyo3_log -> Python
-        nobodywho::send_llamacpp_logs_to_tracing();
-
-        // STEP 4: Enable log forwarding and register shutdown hook.
+        // STEP 3: Enable log forwarding and register shutdown hook.
         // The atexit handler disables forwarding before Py_FinalizeEx so that
         // worker threads that are still alive don't call into a partially-destroyed
         // interpreter (which would cause SIGABRT).
@@ -5366,6 +5369,9 @@ pub mod nobodywhopython {
         let atexit = _m.py().import("atexit")?;
         let cleanup_fn = wrap_pyfunction!(cleanup_logging, _m.py())?;
         atexit.call_method1("register", (cleanup_fn,))?;
+
+        // In the end, llama.cpp logs are routed like this:
+        // llama.cpp -> tracing -> LogForwardingLayer -> log crate -> pyo3_log -> Python
 
         Ok(())
     }
