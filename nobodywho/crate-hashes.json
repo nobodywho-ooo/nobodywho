@@ -1,4 +1,4 @@
 {
-  "git+https://github.com/utilityai/llama-cpp-rs.git#llama-cpp-2@0.1.162": "1zwd2zy8qqcr2ljcsc0d3cypanvj0wg4zg2k45ghscpqw4643n6h",
-  "git+https://github.com/utilityai/llama-cpp-rs.git#llama-cpp-sys-2@0.1.162": "1zwd2zy8qqcr2ljcsc0d3cypanvj0wg4zg2k45ghscpqw4643n6h"
+  "git+https://github.com/utilityai/llama-cpp-rs.git?rev=6edb00fcd64aae49e81687e9f1b3e8634a403e38#llama-cpp-2@0.1.162": "0lc4ra4bij4yk6xky7i0l45hfsvdpp7jnhkyldlva1qfn6iiv34h",
+  "git+https://github.com/utilityai/llama-cpp-rs.git?rev=6edb00fcd64aae49e81687e9f1b3e8634a403e38#llama-cpp-sys-2@0.1.162": "0lc4ra4bij4yk6xky7i0l45hfsvdpp7jnhkyldlva1qfn6iiv34h"
 }

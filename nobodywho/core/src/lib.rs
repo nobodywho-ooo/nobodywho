@@ -45,14 +45,9 @@ pub fn render_miette(err: &dyn miette::Diagnostic) -> String {
     out
 }
 
-pub fn send_llamacpp_logs_to_tracing() {
-    llama_cpp_2::send_logs_to_tracing(llama_cpp_2::LogOptions::default().with_logs_enabled(true));
-}
-
 #[cfg(test)]
 pub(crate) mod test_utils {
     use crate::llm::{Model, get_model};
-    use crate::send_llamacpp_logs_to_tracing;
     use llama_cpp_2::model::{LlamaModel, params::LlamaModelParams};
     use std::sync::{Arc, Once};
 
@@ -61,8 +56,6 @@ pub(crate) mod test_utils {
     /// Initialize tracing for tests
     pub(crate) fn init_test_tracing() {
         INIT.call_once(|| {
-            send_llamacpp_logs_to_tracing();
-
             tracing_subscriber::fmt()
                 .with_max_level(tracing::Level::TRACE)
                 .with_timer(tracing_subscriber::fmt::time::uptime())

@@ -256,9 +256,8 @@ enum ToolChoice {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
         .with_target(false)
-        .with_env_filter(EnvFilter::new("info,llama-cpp-2=off"))
+        .with_env_filter(EnvFilter::new("info"))
         .init();
-    nobodywho::send_llamacpp_logs_to_tracing();
     info!("nobodywho-server is experimental and subject to change");
     let config = ServerConfig::parse();
 

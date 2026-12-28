@@ -243,9 +243,11 @@ pub fn get_model_cancellable(
                 // An empty list explicitly selects CPU. Do not let llama.cpp combine
                 // OpenCL and Vulkan devices backed by the same physical GPU.
                 let devices: Vec<_> = device.into_iter().map(|d| d.index).collect();
-                model_params = model_params.with_devices(&devices).map_err(|e| {
-                    LoadModelError::InvalidModel(format!("Failed to select Android GPU: {e}"))
-                })?;
+                model_params = model_params
+                    .with_devices(&LLAMA_BACKEND, &devices)
+                    .map_err(|e| {
+                        LoadModelError::InvalidModel(format!("Failed to select Android GPU: {e}"))
+                    })?;
             }
 
             (Box::pin(model_params), gpu_layers)

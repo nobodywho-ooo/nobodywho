@@ -24,6 +24,10 @@ default-members = [
     "uniffi",
 ]
 
+[workspace.dependencies]
+# Currently llama.cpp v1.1.1, update the docs too when updating this.
+llama-cpp-2 = { git = "https://github.com/utilityai/llama-cpp-rs.git", rev = "6edb00fcd64aae49e81687e9f1b3e8634a403e38", default-features = false }
+
 # Keeps build-dependency units identical across `cargo build` and `cargo check`
 # so llama-cpp-sys-2 is only built once.
 [profile.dev.build-override]

@@ -31,8 +31,6 @@ pub fn init_logging() {
     // the ecosystem for Android and WASM logging crates is a bit immature, so
     // we'd rather depend on more well-tested crates.
     INIT.call_once(|| {
-        nobodywho::send_llamacpp_logs_to_tracing();
-
         // Android logs to `adb logcat`.
         #[cfg(target_os = "android")]
         {

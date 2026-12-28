@@ -1180,11 +1180,7 @@ mod tests {
         sync(&mut reference, prompt);
         sync(&mut reference, &swapped);
 
-        let logits = engine
-            .ctx
-            .get_logits()
-            .iter()
-            .zip(reference.ctx.get_logits());
+        let logits = engine.ctx.logits().iter().zip(reference.ctx.logits());
         let error = logits.map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
         assert!(error < 0.5, "max logit error {error}");
     }

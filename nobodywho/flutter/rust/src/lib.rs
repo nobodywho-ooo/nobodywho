@@ -2103,9 +2103,6 @@ pub fn frb_internal_logging_setup_dart_logging_output() -> bool {
 
 #[flutter_rust_bridge::frb(init)]
 pub fn init_app() {
-    // send llamacpp logs into tracing
-    nobodywho::send_llamacpp_logs_to_tracing();
-
     // NOTE: Do not set up a `tracing-subscriber`, that will conflict with
     // `enable_frb_rust_to_dart_logging!` above!
 
