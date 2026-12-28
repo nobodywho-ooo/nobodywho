@@ -34,8 +34,9 @@ const config: Config = {
   tagline: 'Local-first LLM inference for Kotlin, Swift, Python, Flutter, React Native, Expo and Godot',
   favicon: 'img/favicon.ico',
 
-  url: 'https://docs.nobodywho.ooo',
+  url: 'https://docs.nobodywho.ai',
   baseUrl: '/',
+  trailingSlash: true,
 
   organizationName: 'nobodywho-ooo',
   projectName: 'nobodywho',

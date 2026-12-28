@@ -101,7 +101,7 @@ These are great for "let the model do math" style tasks without writing glue cod
 
 Tool calls and their results are stored in the chat history, just like normal messages — the
 model remembers what it did. That also means they consume context, so a chatty tool-loop eats
-tokens; see [Chat](./chat#context) for context management.
+tokens; see [Chat](./chat.md#context) for context management.
 
 To change the available tools on a live chat, call `set_tools()`:
 
