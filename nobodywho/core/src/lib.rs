@@ -5,6 +5,7 @@ pub mod crossencoder;
 pub mod decision;
 pub mod encoder;
 pub mod errors;
+mod gbnf_to_lark;
 mod host_memory;
 pub mod huggingface;
 pub mod inference;

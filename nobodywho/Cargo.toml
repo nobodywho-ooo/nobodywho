@@ -7,8 +7,6 @@ members = [
     "flutter/rust",
     "python",
     "python/make_stubs",
-    "grammar/gbnf",
-    "grammar/gbnf-macro",
     "uniffi",
     "js/rust",
 ]
@@ -19,8 +17,6 @@ default-members = [
     "flutter/rust",
     "python",
     "python/make_stubs",
-    "grammar/gbnf",
-    "grammar/gbnf-macro",
     "uniffi",
 ]
 

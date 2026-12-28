@@ -43,26 +43,6 @@ rec {
   # You can override the features with
   # workspaceMembers."${crateName}".build.override { features = [ "default" "feature1" ... ]; }.
   workspaceMembers = {
-    "gbnf" = rec {
-      packageId = "gbnf";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "gbnf";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "gbnf-macro" = rec {
-      packageId = "gbnf-macro";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "gbnf-macro";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
     "make_stubs" = rec {
       packageId = "make_stubs";
       build = internal.buildRustCrateWithFeatures {
@@ -1731,19 +1711,6 @@ rec {
         };
         resolvedDefaultFeatures = [ "default" ];
       };
-      "bytecount" = rec {
-        crateName = "bytecount";
-        version = "0.6.9";
-        edition = "2018";
-        sha256 = "0pinq0n8zza8qr2lyc3yf17k963129kdbf0bwnmvdk1bpvh14n0p";
-        authors = [
-          "Andre Bogus <bogusandre@gmail.de>"
-          "Joshua Landau <joshua@landau.ws>"
-        ];
-        features = {
-        };
-        resolvedDefaultFeatures = [ "runtime-dispatch-simd" ];
-      };
       "bytemuck" = rec {
         crateName = "bytemuck";
         version = "1.25.2";
@@ -3228,18 +3195,6 @@ rec {
           "serde" = [ "dep:serde" ];
         };
       };
-      "data-encoding" = rec {
-        crateName = "data-encoding";
-        version = "2.11.1";
-        edition = "2018";
-        sha256 = "01hzn6jwv19320gvk85vvvay5ljhx12srvicz292fvpl3mas90s5";
-        libName = "data_encoding";
-        features = {
-          "default" = [ "std" ];
-          "std" = [ "alloc" ];
-        };
-        resolvedDefaultFeatures = [ "alloc" "default" "std" ];
-      };
       "defmt" = rec {
         crateName = "defmt";
         version = "1.2.0";
@@ -3710,28 +3665,6 @@ rec {
           "use_std" = [ "std" ];
         };
         resolvedDefaultFeatures = [ "default" "std" "use_std" ];
-      };
-      "email_address" = rec {
-        crateName = "email_address";
-        version = "0.2.9";
-        edition = "2018";
-        sha256 = "0jf4v3npa524c7npy7w3jl0a6gng26f51a4bgzs3jqna12dz2yg0";
-        authors = [
-          "Simon Johnston <johnstonskj@gmail.com>"
-        ];
-        dependencies = [
-          {
-            name = "serde";
-            packageId = "serde";
-            optional = true;
-          }
-        ];
-        features = {
-          "default" = [ "serde_support" ];
-          "serde" = [ "dep:serde" ];
-          "serde_support" = [ "serde" ];
-        };
-        resolvedDefaultFeatures = [ "default" "serde" "serde_support" ];
       };
       "embedded-io 0.4.0" = rec {
         crateName = "embedded-io";
@@ -4717,7 +4650,7 @@ rec {
         };
         resolvedDefaultFeatures = [ "any_impl" "default" "miniz_oxide" "runtime_detection" "rust_backend" ];
       };
-      "fluent-uri 0.3.2" = rec {
+      "fluent-uri" = rec {
         crateName = "fluent-uri";
         version = "0.3.2";
         edition = "2021";
@@ -4746,40 +4679,6 @@ rec {
           "serde" = [ "dep:serde" ];
         };
         resolvedDefaultFeatures = [ "default" "serde" "std" ];
-      };
-      "fluent-uri 0.4.1" = rec {
-        crateName = "fluent-uri";
-        version = "0.4.1";
-        edition = "2021";
-        sha256 = "13ij9dqj3hnv8029293i6j7wzr8rjqh15m866mi71bjrhd6sqx5w";
-        libName = "fluent_uri";
-        authors = [
-          "Scallop Ye <yescallop@gmail.com>"
-        ];
-        dependencies = [
-          {
-            name = "borrow-or-share";
-            packageId = "borrow-or-share";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "ref-cast";
-            packageId = "ref-cast";
-          }
-          {
-            name = "serde";
-            packageId = "serde";
-            optional = true;
-            usesDefaultFeatures = false;
-          }
-        ];
-        features = {
-          "alloc" = [ "borrow-or-share/alloc" "serde?/alloc" ];
-          "default" = [ "std" ];
-          "serde" = [ "dep:serde" ];
-          "std" = [ "alloc" "impl-error" ];
-        };
-        resolvedDefaultFeatures = [ "alloc" "default" "impl-error" "serde" "std" ];
       };
       "flutter_rust_bridge" = rec {
         crateName = "flutter_rust_bridge";
@@ -5189,43 +5088,6 @@ rec {
         };
         resolvedDefaultFeatures = [ "alloc" "default" "std" ];
       };
-      "fraction" = rec {
-        crateName = "fraction";
-        version = "0.17.0";
-        edition = "2015";
-        sha256 = "002m55m7v92il8lq1hif0gjnhkyf0v263cj3r6yfps6xhhh5cip2";
-        authors = [
-          "dnsl48 <dnsl48@gmail.com>"
-        ];
-        dependencies = [
-          {
-            name = "num";
-            packageId = "num";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "num-bigint";
-            packageId = "num-bigint";
-            optional = true;
-          }
-        ];
-        features = {
-          "byteorder" = [ "dep:byteorder" ];
-          "bytes" = [ "dep:bytes" ];
-          "default" = [ "with-bigint" "with-decimal" "with-dynaint" ];
-          "juniper" = [ "dep:juniper" ];
-          "num-bigint" = [ "dep:num-bigint" ];
-          "postgres-types" = [ "dep:postgres-types" ];
-          "serde" = [ "dep:serde" ];
-          "serde_derive" = [ "dep:serde_derive" ];
-          "with-approx" = [ "with-bigint" ];
-          "with-bigint" = [ "num/num-bigint" "num/std" "num-bigint" ];
-          "with-juniper-support" = [ "juniper" ];
-          "with-postgres-support" = [ "postgres-types" "byteorder" "bytes" ];
-          "with-serde-support" = [ "serde" "serde_derive" "num/serde" ];
-        };
-        resolvedDefaultFeatures = [ "num-bigint" "with-bigint" ];
-      };
       "fs-err" = rec {
         crateName = "fs-err";
         version = "2.11.0";
@@ -5554,62 +5416,6 @@ rec {
         };
         resolvedDefaultFeatures = [ "alloc" "async-await" "async-await-macro" "channel" "default" "futures-channel" "futures-io" "futures-macro" "futures-sink" "io" "memchr" "sink" "slab" "std" ];
       };
-      "gbnf" = rec {
-        crateName = "gbnf";
-        version = "0.1.0";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./grammar/gbnf; };
-        dependencies = [
-          {
-            name = "jsonschema";
-            packageId = "jsonschema";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "serde_json";
-            packageId = "serde_json";
-          }
-        ];
-        devDependencies = [
-          {
-            name = "gbnf-macro";
-            packageId = "gbnf-macro";
-          }
-          {
-            name = "insta";
-            packageId = "insta";
-          }
-        ];
-
-      };
-      "gbnf-macro" = rec {
-        crateName = "gbnf-macro";
-        version = "0.1.0";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./grammar/gbnf-macro; };
-        procMacro = true;
-        libName = "gbnf_macro";
-        dependencies = [
-          {
-            name = "gbnf";
-            packageId = "gbnf";
-          }
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
-          {
-            name = "syn";
-            packageId = "syn 3.0.9";
-            features = [ "full" ];
-          }
-        ];
-
-      };
       "gdextension-api" = rec {
         crateName = "gdextension-api";
         version = "0.5.1";
@@ -5817,13 +5623,6 @@ rec {
             packageId = "cfg-if";
           }
           {
-            name = "js-sys";
-            packageId = "js-sys";
-            optional = true;
-            usesDefaultFeatures = false;
-            target = { target, features }: (("wasm32" == target."arch" or null) && (("unknown" == target."os" or null) || ("none" == target."os" or null)) && (builtins.elem "atomics" targetFeatures));
-          }
-          {
             name = "libc";
             packageId = "libc";
             usesDefaultFeatures = false;
@@ -5883,18 +5682,11 @@ rec {
             usesDefaultFeatures = false;
             target = { target, features }: (("wasm32" == target."arch" or null) && ("wasi" == target."os" or null) && ("p2" == target."env" or null));
           }
-          {
-            name = "wasm-bindgen";
-            packageId = "wasm-bindgen";
-            optional = true;
-            usesDefaultFeatures = false;
-            target = { target, features }: (("wasm32" == target."arch" or null) && (("unknown" == target."os" or null) || ("none" == target."os" or null)));
-          }
         ];
         features = {
           "wasm_js" = [ "dep:wasm-bindgen" "dep:js-sys" ];
         };
-        resolvedDefaultFeatures = [ "std" "wasm_js" ];
+        resolvedDefaultFeatures = [ "std" ];
       };
       "getrandom 0.4.3" = rec {
         crateName = "getrandom";
@@ -6541,27 +6333,6 @@ rec {
         version = "0.17.1";
         edition = "2024";
         sha256 = "0jmqz7i4yl6cm7rbn0i2ffkfrmwi6xkmzkaldr2v8bcsx2v0jngd";
-        dependencies = [
-          {
-            name = "allocator-api2";
-            packageId = "allocator-api2";
-            optional = true;
-            usesDefaultFeatures = false;
-            features = [ "alloc" ];
-          }
-          {
-            name = "equivalent";
-            packageId = "equivalent";
-            optional = true;
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "foldhash";
-            packageId = "foldhash";
-            optional = true;
-            usesDefaultFeatures = false;
-          }
-        ];
         features = {
           "alloc" = [ "dep:alloc" ];
           "allocator-api2" = [ "dep:allocator-api2" ];
@@ -6574,7 +6345,6 @@ rec {
           "rustc-dep-of-std" = [ "nightly" "core" "alloc" "rustc-internal-api" ];
           "serde" = [ "dep:serde_core" "dep:serde" ];
         };
-        resolvedDefaultFeatures = [ "allocator-api2" "default" "default-hasher" "equivalent" "inline-more" "raw-entry" ];
       };
       "heapless" = rec {
         crateName = "heapless";
@@ -7963,60 +7733,6 @@ rec {
         features = {
         };
       };
-      "insta" = rec {
-        crateName = "insta";
-        version = "1.49.0";
-        edition = "2021";
-        sha256 = "1k91zskbkqjj97rhb7dkpms9py6i6c868frz1g0qcjvy50p3szdn";
-        authors = [
-          "Armin Ronacher <armin.ronacher@active-4.com>"
-        ];
-        dependencies = [
-          {
-            name = "console";
-            packageId = "console";
-            optional = true;
-            usesDefaultFeatures = false;
-            features = [ "std" ];
-          }
-          {
-            name = "once_cell";
-            packageId = "once_cell";
-          }
-          {
-            name = "similar";
-            packageId = "similar";
-            features = [ "inline" ];
-          }
-          {
-            name = "tempfile";
-            packageId = "tempfile";
-          }
-        ];
-        features = {
-          "_cargo_insta_internal" = [ "clap" ];
-          "clap" = [ "dep:clap" ];
-          "colors" = [ "console" ];
-          "console" = [ "dep:console" ];
-          "csv" = [ "dep:csv" "serde" ];
-          "default" = [ "colors" ];
-          "filters" = [ "regex" "strip-ansi-escapes" ];
-          "glob" = [ "walkdir" "globset" ];
-          "globset" = [ "dep:globset" ];
-          "json" = [ "serde" ];
-          "pest" = [ "dep:pest" ];
-          "pest_derive" = [ "dep:pest_derive" ];
-          "redactions" = [ "pest" "pest_derive" "serde" ];
-          "regex" = [ "dep:regex" ];
-          "ron" = [ "dep:ron" "serde" ];
-          "serde" = [ "dep:serde" ];
-          "strip-ansi-escapes" = [ "dep:strip-ansi-escapes" ];
-          "toml" = [ "dep:toml_edit" "dep:toml_writer" "serde" ];
-          "walkdir" = [ "dep:walkdir" ];
-          "yaml" = [ "serde" ];
-        };
-        resolvedDefaultFeatures = [ "colors" "console" "default" ];
-      };
       "interpolator" = rec {
         crateName = "interpolator";
         version = "0.5.0";
@@ -8470,201 +8186,6 @@ rec {
           "std" = [ "wasm-bindgen/std" "futures-util/std" ];
         };
         resolvedDefaultFeatures = [ "default" "std" "unsafe-eval" ];
-      };
-      "jsonschema" = rec {
-        crateName = "jsonschema";
-        version = "0.57.0";
-        edition = "2021";
-        sha256 = "1ymf94s92n4lsjp0yd3ghv99k6p07sh4r7z7dcnnmqyvyvahw5ki";
-        authors = [
-          "Dmitry Dygalo <dmitry@dygalo.dev>"
-        ];
-        dependencies = [
-          {
-            name = "ahash";
-            packageId = "ahash";
-            features = [ "serde" ];
-          }
-          {
-            name = "bytecount";
-            packageId = "bytecount";
-            features = [ "runtime-dispatch-simd" ];
-          }
-          {
-            name = "data-encoding";
-            packageId = "data-encoding";
-          }
-          {
-            name = "email_address";
-            packageId = "email_address";
-          }
-          {
-            name = "fancy-regex";
-            packageId = "fancy-regex 0.19.2";
-          }
-          {
-            name = "fraction";
-            packageId = "fraction";
-            usesDefaultFeatures = false;
-            features = [ "with-bigint" ];
-          }
-          {
-            name = "getrandom";
-            packageId = "getrandom 0.3.4";
-            target = { target, features }: ("wasm32" == target."arch" or null);
-            features = [ "wasm_js" ];
-          }
-          {
-            name = "itoa";
-            packageId = "itoa";
-          }
-          {
-            name = "jsonschema-regex";
-            packageId = "jsonschema-regex";
-          }
-          {
-            name = "jsonschema-value";
-            packageId = "jsonschema-value";
-          }
-          {
-            name = "num-cmp";
-            packageId = "num-cmp";
-          }
-          {
-            name = "num-traits";
-            packageId = "num-traits";
-          }
-          {
-            name = "percent-encoding";
-            packageId = "percent-encoding";
-          }
-          {
-            name = "referencing";
-            packageId = "referencing 0.57.0";
-          }
-          {
-            name = "regex";
-            packageId = "regex";
-          }
-          {
-            name = "serde";
-            packageId = "serde";
-            features = [ "derive" ];
-          }
-          {
-            name = "serde_json";
-            packageId = "serde_json";
-            features = [ "float_roundtrip" ];
-          }
-          {
-            name = "strum";
-            packageId = "strum 0.28.0";
-            features = [ "derive" ];
-          }
-          {
-            name = "unicode-general-category";
-            packageId = "unicode-general-category";
-          }
-          {
-            name = "uuid-simd";
-            packageId = "uuid-simd";
-            usesDefaultFeatures = false;
-            features = [ "std" "detect" ];
-          }
-        ];
-        features = {
-          "arbitrary-precision" = [ "serde_json/arbitrary_precision" "dep:num-bigint" "jsonschema-macros?/arbitrary-precision" "jsonschema-value/arbitrary-precision" ];
-          "conformance" = [ "jsonschema-value/conformance" ];
-          "default" = [ "resolve-http" "resolve-file" "tls-aws-lc-rs" "idna" ];
-          "idna" = [ "dep:idna" ];
-          "macros" = [ "dep:jsonschema-macros" "jsonschema-macros/float-roundtrip" "jsonschema-value/macros" ];
-          "magnus" = [ "jsonschema-value/magnus" ];
-          "pyo3" = [ "jsonschema-value/pyo3" ];
-          "reqwest" = [ "dep:reqwest" ];
-          "resolve-async" = [ "referencing/retrieve-async" "reqwest" "dep:async-trait" "dep:tokio" ];
-          "resolve-http" = [ "reqwest" "dep:rustls" ];
-          "tls-aws-lc-rs" = [ "rustls/aws-lc-rs" ];
-          "tls-ring" = [ "rustls/ring" ];
-        };
-      };
-      "jsonschema-regex" = rec {
-        crateName = "jsonschema-regex";
-        version = "0.57.0";
-        edition = "2021";
-        sha256 = "18sy8s7zz6pg3spv3c89dddvz4ci1vzqhjxyng0wvzv6hh6i5lj8";
-        libName = "jsonschema_regex";
-        authors = [
-          "Dmitry Dygalo <dmitry@dygalo.dev>"
-        ];
-        dependencies = [
-          {
-            name = "regex-syntax";
-            packageId = "regex-syntax";
-          }
-        ];
-
-      };
-      "jsonschema-value" = rec {
-        crateName = "jsonschema-value";
-        version = "0.57.0";
-        edition = "2021";
-        sha256 = "0i2ggihm5mplh22kxmq4mkqz36c0w0y8z15k83cnjls1885a9grz";
-        libName = "jsonschema_value";
-        authors = [
-          "Dmitry Dygalo <dmitry@dygalo.dev>"
-        ];
-        dependencies = [
-          {
-            name = "ahash";
-            packageId = "ahash";
-            features = [ "serde" ];
-          }
-          {
-            name = "bytecount";
-            packageId = "bytecount";
-            optional = true;
-            features = [ "runtime-dispatch-simd" ];
-          }
-          {
-            name = "fraction";
-            packageId = "fraction";
-            usesDefaultFeatures = false;
-            features = [ "with-bigint" ];
-          }
-          {
-            name = "getrandom";
-            packageId = "getrandom 0.3.4";
-            target = { target, features }: ("wasm32" == target."arch" or null);
-            features = [ "wasm_js" ];
-          }
-          {
-            name = "num-cmp";
-            packageId = "num-cmp";
-          }
-          {
-            name = "num-traits";
-            packageId = "num-traits";
-          }
-          {
-            name = "serde_json";
-            packageId = "serde_json";
-            features = [ "float_roundtrip" ];
-          }
-          {
-            name = "zmij";
-            packageId = "zmij";
-          }
-        ];
-        features = {
-          "arbitrary-precision" = [ "serde_json/arbitrary_precision" "dep:num-bigint" ];
-          "default" = [ "serde_json" ];
-          "magnus" = [ "dep:magnus" "dep:rb-sys" ];
-          "magnus-tests" = [ "magnus" "magnus/embed" ];
-          "pyo3" = [ "dep:pyo3" ];
-          "pyo3-tests" = [ "pyo3" "pyo3/auto-initialize" ];
-          "serde_json" = [ "dep:bytecount" ];
-        };
-        resolvedDefaultFeatures = [ "default" "serde_json" ];
       };
       "kqueue" = rec {
         crateName = "kqueue";
@@ -9153,7 +8674,7 @@ rec {
           }
           {
             name = "referencing";
-            packageId = "referencing 0.29.1";
+            packageId = "referencing";
             optional = true;
           }
           {
@@ -9610,16 +9131,6 @@ rec {
           "Armin Ronacher <armin.ronacher@active-4.com>"
         ];
 
-      };
-      "micromap" = rec {
-        crateName = "micromap";
-        version = "0.3.0";
-        edition = "2021";
-        sha256 = "0x4xsjpl9fzhchp7h83k8lbrcjrlcik4yh9wj6srafgd8qqnva62";
-        features = {
-          "serde" = [ "dep:serde" ];
-        };
-        resolvedDefaultFeatures = [ "default" ];
       };
       "miette" = rec {
         crateName = "miette";
@@ -10540,10 +10051,6 @@ rec {
             packageId = "futures";
           }
           {
-            name = "gbnf";
-            packageId = "gbnf";
-          }
-          {
             name = "hound";
             packageId = "hound";
           }
@@ -11329,61 +10836,6 @@ rec {
         };
         resolvedDefaultFeatures = [ "default" "std" ];
       };
-      "num" = rec {
-        crateName = "num";
-        version = "0.4.3";
-        edition = "2021";
-        sha256 = "08yb2fc1psig7pkzaplm495yp7c30m4pykpkwmi5bxrgid705g9m";
-        authors = [
-          "The Rust Project Developers"
-        ];
-        dependencies = [
-          {
-            name = "num-bigint";
-            packageId = "num-bigint";
-            optional = true;
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "num-complex";
-            packageId = "num-complex";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "num-integer";
-            packageId = "num-integer";
-            usesDefaultFeatures = false;
-            features = [ "i128" ];
-          }
-          {
-            name = "num-iter";
-            packageId = "num-iter";
-            usesDefaultFeatures = false;
-            features = [ "i128" ];
-          }
-          {
-            name = "num-rational";
-            packageId = "num-rational";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "num-traits";
-            packageId = "num-traits";
-            usesDefaultFeatures = false;
-            features = [ "i128" ];
-          }
-        ];
-        features = {
-          "alloc" = [ "dep:num-bigint" "num-rational/num-bigint" ];
-          "default" = [ "std" ];
-          "libm" = [ "num-complex/libm" "num-traits/libm" ];
-          "num-bigint" = [ "dep:num-bigint" ];
-          "rand" = [ "num-bigint/rand" "num-complex/rand" ];
-          "serde" = [ "num-bigint/serde" "num-complex/serde" "num-rational/serde" ];
-          "std" = [ "dep:num-bigint" "num-bigint/std" "num-complex/std" "num-integer/std" "num-iter/std" "num-rational/std" "num-rational/num-bigint-std" "num-traits/std" ];
-        };
-        resolvedDefaultFeatures = [ "num-bigint" "std" ];
-      };
       "num-bigint" = rec {
         crateName = "num-bigint";
         version = "0.4.8";
@@ -11422,18 +10874,6 @@ rec {
           "std" = [ "num-integer/std" "num-traits/std" ];
         };
         resolvedDefaultFeatures = [ "default" "serde" "std" ];
-      };
-      "num-cmp" = rec {
-        crateName = "num-cmp";
-        version = "0.1.0";
-        edition = "2015";
-        sha256 = "1alavi36shn32b3cwbmkncj1wal3y3cwzkm21bxy5yil5hp5ncv3";
-        libName = "num_cmp";
-        authors = [
-          "Kang Seonghoon <public+git@mearie.org>"
-        ];
-        features = {
-        };
       };
       "num-complex" = rec {
         crateName = "num-complex";
@@ -11491,73 +10931,6 @@ rec {
           "std" = [ "num-traits/std" ];
         };
         resolvedDefaultFeatures = [ "default" "i128" "std" ];
-      };
-      "num-iter" = rec {
-        crateName = "num-iter";
-        version = "0.1.46";
-        edition = "2018";
-        sha256 = "12q4x0lp9l6bvsak1p5q24lvfzl99ak9vzmwhqbwksm1d6yh0a69";
-        libName = "num_iter";
-        authors = [
-          "The Rust Project Developers"
-        ];
-        dependencies = [
-          {
-            name = "num-integer";
-            packageId = "num-integer";
-            usesDefaultFeatures = false;
-            features = [ "i128" ];
-          }
-          {
-            name = "num-traits";
-            packageId = "num-traits";
-            usesDefaultFeatures = false;
-            features = [ "i128" ];
-          }
-        ];
-        features = {
-          "default" = [ "std" ];
-          "std" = [ "num-integer/std" "num-traits/std" ];
-        };
-        resolvedDefaultFeatures = [ "i128" "std" ];
-      };
-      "num-rational" = rec {
-        crateName = "num-rational";
-        version = "0.4.2";
-        edition = "2021";
-        sha256 = "093qndy02817vpgcqjnj139im3jl7vkq4h68kykdqqh577d18ggq";
-        libName = "num_rational";
-        authors = [
-          "The Rust Project Developers"
-        ];
-        dependencies = [
-          {
-            name = "num-bigint";
-            packageId = "num-bigint";
-            optional = true;
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "num-integer";
-            packageId = "num-integer";
-            usesDefaultFeatures = false;
-            features = [ "i128" ];
-          }
-          {
-            name = "num-traits";
-            packageId = "num-traits";
-            usesDefaultFeatures = false;
-            features = [ "i128" ];
-          }
-        ];
-        features = {
-          "default" = [ "num-bigint" "std" ];
-          "num-bigint" = [ "dep:num-bigint" ];
-          "num-bigint-std" = [ "num-bigint/std" ];
-          "serde" = [ "dep:serde" ];
-          "std" = [ "num-bigint?/std" "num-integer/std" "num-traits/std" ];
-        };
-        resolvedDefaultFeatures = [ "num-bigint" "num-bigint-std" "std" ];
       };
       "num-traits" = rec {
         crateName = "num-traits";
@@ -12073,13 +11446,6 @@ rec {
           "logger" = [ "dashmap" "log" ];
         };
         resolvedDefaultFeatures = [ "dashmap" "default" "log" "logger" ];
-      };
-      "outref" = rec {
-        crateName = "outref";
-        version = "0.5.2";
-        edition = "2021";
-        sha256 = "03pzw9aj4qskqhh0fkagy2mkgfwgj5a1m67ajlba5hw80h68100s";
-
       };
       "owo-colors" = rec {
         crateName = "owo-colors";
@@ -13846,7 +13212,7 @@ rec {
         ];
 
       };
-      "referencing 0.29.1" = rec {
+      "referencing" = rec {
         crateName = "referencing";
         version = "0.29.1";
         edition = "2021";
@@ -13862,68 +13228,12 @@ rec {
           }
           {
             name = "fluent-uri";
-            packageId = "fluent-uri 0.3.2";
+            packageId = "fluent-uri";
             features = [ "serde" ];
           }
           {
             name = "once_cell";
             packageId = "once_cell";
-          }
-          {
-            name = "parking_lot";
-            packageId = "parking_lot";
-          }
-          {
-            name = "percent-encoding";
-            packageId = "percent-encoding";
-          }
-          {
-            name = "serde_json";
-            packageId = "serde_json";
-          }
-        ];
-        features = {
-          "retrieve-async" = [ "dep:async-trait" "dep:futures" ];
-        };
-        resolvedDefaultFeatures = [ "default" ];
-      };
-      "referencing 0.57.0" = rec {
-        crateName = "referencing";
-        version = "0.57.0";
-        edition = "2021";
-        sha256 = "0gkvc9mhq343n6zgx8vsq666p77m1jwiz2yzfig31vagpsc6fvxh";
-        authors = [
-          "Dmitry Dygalo <dmitry@dygalo.dev>"
-        ];
-        dependencies = [
-          {
-            name = "ahash";
-            packageId = "ahash";
-            features = [ "serde" ];
-          }
-          {
-            name = "fluent-uri";
-            packageId = "fluent-uri 0.4.1";
-            features = [ "serde" ];
-          }
-          {
-            name = "getrandom";
-            packageId = "getrandom 0.3.4";
-            target = { target, features }: ("wasm32" == target."arch" or null);
-            features = [ "wasm_js" ];
-          }
-          {
-            name = "hashbrown";
-            packageId = "hashbrown 0.17.1";
-            features = [ "equivalent" ];
-          }
-          {
-            name = "itoa";
-            packageId = "itoa";
-          }
-          {
-            name = "micromap";
-            packageId = "micromap";
           }
           {
             name = "parking_lot";
@@ -15194,7 +14504,7 @@ rec {
           "preserve_order" = [ "indexmap" "alloc" "dep:foldhash" ];
           "std" = [ "memchr/std" "serde_core/std" ];
         };
-        resolvedDefaultFeatures = [ "alloc" "default" "float_roundtrip" "indexmap" "preserve_order" "raw_value" "std" "unbounded_depth" ];
+        resolvedDefaultFeatures = [ "alloc" "default" "indexmap" "preserve_order" "raw_value" "std" "unbounded_depth" ];
       };
       "serde_path_to_error" = rec {
         crateName = "serde_path_to_error";
@@ -15611,29 +14921,6 @@ rec {
           "default" = [ "std" ];
         };
         resolvedDefaultFeatures = [ "aarch64_neon" "public_imp" ];
-      };
-      "similar" = rec {
-        crateName = "similar";
-        version = "2.7.0";
-        edition = "2018";
-        sha256 = "1aidids7ymfr96s70232s6962v5g9l4zwhkvcjp4c5hlb6b5vfxv";
-        authors = [
-          "Armin Ronacher <armin.ronacher@active-4.com>"
-          "Pierre-Étienne Meunier <pe@pijul.org>"
-          "Brandon Williams <bwilliams.eng@gmail.com>"
-        ];
-        features = {
-          "bstr" = [ "dep:bstr" ];
-          "bytes" = [ "bstr" "text" ];
-          "default" = [ "text" ];
-          "inline" = [ "text" ];
-          "serde" = [ "dep:serde" ];
-          "unicode" = [ "text" "unicode-segmentation" "bstr?/unicode" "bstr?/std" ];
-          "unicode-segmentation" = [ "dep:unicode-segmentation" ];
-          "wasm32_web_time" = [ "web-time" ];
-          "web-time" = [ "dep:web-time" ];
-        };
-        resolvedDefaultFeatures = [ "default" "inline" "text" ];
       };
       "siphasher" = rec {
         crateName = "siphasher";
@@ -18573,32 +17860,6 @@ rec {
         };
         resolvedDefaultFeatures = [ "default" ];
       };
-      "uuid-simd" = rec {
-        crateName = "uuid-simd";
-        version = "0.8.0";
-        edition = "2021";
-        sha256 = "1n0b40m988h52xj03dkcp4plrzvz56r7xha1d681jrjg5ci85c13";
-        libName = "uuid_simd";
-        dependencies = [
-          {
-            name = "outref";
-            packageId = "outref";
-          }
-          {
-            name = "vsimd";
-            packageId = "vsimd";
-          }
-        ];
-        features = {
-          "alloc" = [ "vsimd/alloc" ];
-          "default" = [ "std" "detect" "uuid" ];
-          "detect" = [ "vsimd/detect" ];
-          "std" = [ "alloc" "vsimd/std" ];
-          "unstable" = [ "vsimd/unstable" "hex-simd/unstable" ];
-          "uuid" = [ "dep:uuid" ];
-        };
-        resolvedDefaultFeatures = [ "alloc" "detect" "std" ];
-      };
       "valuable" = rec {
         crateName = "valuable";
         version = "0.1.1";
@@ -18641,17 +17902,6 @@ rec {
           "Sergio Benitez <sb@sergio.bz>"
         ];
 
-      };
-      "vsimd" = rec {
-        crateName = "vsimd";
-        version = "0.8.0";
-        edition = "2021";
-        sha256 = "0r4wn54jxb12r0x023r5yxcrqk785akmbddqkcafz9fm03584c2w";
-        features = {
-          "detect" = [ "std" ];
-          "std" = [ "alloc" ];
-        };
-        resolvedDefaultFeatures = [ "alloc" "detect" "std" ];
       };
       "waken_snowball" = rec {
         crateName = "waken_snowball";
