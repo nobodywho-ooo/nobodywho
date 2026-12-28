@@ -208,7 +208,8 @@ pub fn get_model_cancellable(
             LlamaModelParams::default().with_load_mtp(mtp_bundled),
             &real_model_path,
             real_mmproj_path.as_deref(),
-            real_draft_model_path.as_deref().filter(|_| !mtp_bundled),
+            real_draft_model_path.as_deref(),
+            mtp_bundled,
         )
     } else {
         None

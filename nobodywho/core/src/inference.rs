@@ -299,9 +299,8 @@ impl<'a> InferenceEngine<'a> {
         // (4.8 GB at 24k tokens for Gemma 4 26B). The windowed cache can only be cut inside
         // the window, and rewinds further back to checkpoints, like recurrent models. MTP
         // rollbacks always stay inside the window.
-        let n_swa = sliding_window(&model.language_model).filter(|_| !use_embeddings);
         let ctx_params = LlamaContextParams::default()
-            .with_swa_full(n_swa.is_none())
+            .with_swa_full(use_embeddings)
             .with_n_ctx(std::num::NonZero::new(planned_n_ctx))
             .with_n_batch(planned_n_ctx) // n_batch sets the max size of a batch (i.e. max prompt size)
             .with_n_ubatch(n_ubatch)
@@ -371,7 +370,6 @@ impl<'a> InferenceEngine<'a> {
             },
             tokenizer,
             use_embeddings,
-            n_swa,
         ))
     }
 
@@ -382,12 +380,13 @@ impl<'a> InferenceEngine<'a> {
         batch_capacity: BatchCapacity,
         tokenizer: Tokenizer<'a>,
         use_embeddings: bool,
-        n_swa: Option<u32>,
     ) -> Self {
         // The batch limit is sequence IDs per token; each embedding token
         // belongs to one sequence.
         let batch = LlamaBatch::new(ctx.n_ctx() as usize, 1);
         let has_recurrent_memory = model.is_recurrent() || model.is_hybrid();
+        // Embedding contexts use a full-size cache instead (see `with_swa_full` in `new`).
+        let n_swa = Some(model.n_swa()).filter(|&n_swa| n_swa > 0 && !use_embeddings);
 
         Self {
             n_past: 0,
@@ -1047,18 +1046,6 @@ impl<E> From<ReadError> for BatchedReadError<E> {
     }
 }
 
-/// The window size of a model with sliding-window attention layers (e.g. Gemma 3/4), from
-/// the GGUF metadata (`<arch>.attention.sliding_window`).
-// FIXME(jonathan): expose llama_model_n_swa in llamacpprs
-pub(crate) fn sliding_window(model: &LlamaModel) -> Option<u32> {
-    model
-        .meta_val_str("general.architecture")
-        .and_then(|arch| model.meta_val_str(&format!("{arch}.attention.sliding_window")))
-        .ok()
-        .and_then(|window| window.parse().ok())
-        .filter(|&window| window > 0)
-}
-
 fn embedding_batch_ranges(
     token_counts: &[usize],
     n_batch: usize,
@@ -1154,7 +1141,6 @@ mod tests {
                 capacity,
                 tokenizer,
                 false,
-                None,
             )
         };
         let sync = |engine: &mut InferenceEngine, tokens: &[LlamaToken]| {
