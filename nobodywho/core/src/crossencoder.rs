@@ -15,7 +15,7 @@ pub struct CrossEncoder {
 impl CrossEncoder {
     pub fn new(model: Arc<llm::Model>, n_ctx: u32) -> Result<Self, InitWorkerError> {
         let engine = Yoke::try_attach_to_cart(model, |model| {
-            InferenceEngine::new(model, n_ctx, true, None, None, LlamaPoolingType::Rank)
+            InferenceEngine::new(model, n_ctx, true, None, None, LlamaPoolingType::Rank, None)
         })?;
         let engine = sync_wrapper::SyncWrapper::new(engine);
         Ok(Self { engine })

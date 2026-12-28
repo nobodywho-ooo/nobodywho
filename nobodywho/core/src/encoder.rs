@@ -27,7 +27,7 @@ impl Encoder {
             .map(LlamaPoolingType::from)
             .unwrap_or(LlamaPoolingType::Unspecified);
         let engine = Yoke::try_attach_to_cart(model, |model| {
-            InferenceEngine::new(model, n_ctx, true, None, None, pooling)
+            InferenceEngine::new(model, n_ctx, true, None, None, pooling, None)
         })?;
         let engine = sync_wrapper::SyncWrapper::new(engine);
         Ok(Self { engine, pooling })

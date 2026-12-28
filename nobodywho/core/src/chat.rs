@@ -488,7 +488,12 @@ pub struct ChatConfig {
     /// How old turns are forgotten when the context is full. `None` disables
     /// shifting, so a full context is an error instead.
     pub context_shift: Option<ContextShiftOptions>,
+    /// Sees the tensors the model computes; see [`ChatBuilder::with_eval_callback`].
+    pub eval_callback: Option<Arc<EvalCallback>>,
 }
+
+/// llama.cpp's `cb_eval`; see [`ChatBuilder::with_eval_callback`].
+pub type EvalCallback = dyn Fn(*mut std::ffi::c_void, bool) -> bool + Send + Sync;
 
 impl Default for ChatConfig {
     fn default() -> Self {
@@ -501,6 +506,7 @@ impl Default for ChatConfig {
             mtp: None,
             n_threads: None,
             context_shift: Some(ContextShiftOptions::default()),
+            eval_callback: None,
         }
     }
 }
@@ -623,6 +629,25 @@ impl ChatBuilder {
     /// Set how old turns are forgotten when the context is full; `None` disables it.
     pub fn with_context_shift(mut self, options: Option<ContextShiftOptions>) -> Self {
         self.config.context_shift = options;
+        self
+    }
+
+    /// Set llama.cpp's `cb_eval` for every forward pass of the chat's model, MTP drafting
+    /// aside. It is called with a `*mut ggml_tensor` for each tensor of the graph, valid
+    /// until it returns: first with `ask` true, answering whether to be called again once
+    /// the tensor is computed, then with `ask` false. Return `true` there: `false` skips the
+    /// rest of the graph split without an error, leaving the KV cache and logits wrong.
+    /// Each `true` slows the pass. Runs on the decoding thread; a panic aborts.
+    ///
+    /// Reading a prompt that is already cached still reads its last token again, so the
+    /// callback always sees the prompt's last token. Recurrent and hybrid models can't drop
+    /// just that token: they read again from their last checkpoint, or read the whole
+    /// prompt if there is none.
+    pub fn with_eval_callback(
+        mut self,
+        callback: impl Fn(*mut std::ffi::c_void, bool) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        self.config.eval_callback = Some(Arc::new(callback));
         self
     }
 
@@ -952,6 +977,18 @@ impl ChatHandle {
     pub fn tokenize(&self, prompt: impl Promptable) -> Result<Vec<Option<i32>>, TokenizeError> {
         self.flush_and_lock().tokenize(prompt.to_prompt())
     }
+
+    /// Read a message list as [`complete`](Self::complete) would, without answering.
+    ///
+    /// The list replaces the chat history and `options` apply, as for `complete`, so a
+    /// following `complete` with the same list and options answers from the cached prompt.
+    ///
+    /// Only the part of the prompt that isn't cached from earlier calls is read.
+    pub fn prefill(&self, messages: Vec<Message>, options: Options) -> Result<(), CompleteError> {
+        let messages = History::new(messages)?;
+        check_answerable(&messages)?;
+        self.flush_and_lock().prefill(messages, options)
+    }
 }
 
 /// Interact with a ChatWorker in an asynchronous manner.
@@ -1247,6 +1284,18 @@ impl ChatHandleAsync {
     pub async fn get_system_prompt(&self) -> Result<Option<String>, crate::errors::GetterError> {
         // TODO: Remove Result
         Ok(self.flush_and_run(|chat| chat.get_system_prompt()).await)
+    }
+
+    /// Read a message list without answering; see [`ChatHandle::prefill`].
+    pub async fn prefill(
+        &self,
+        messages: Vec<Message>,
+        options: Options,
+    ) -> Result<(), CompleteError> {
+        let messages = History::new(messages)?;
+        check_answerable(&messages)?;
+        self.flush_and_run(move |chat| chat.prefill(messages, options))
+            .await
     }
 
     /// Tokenize a prompt and return token IDs. Text tokens are `Some(id)`, media embedding
@@ -1551,6 +1600,7 @@ impl Chat {
                 config.mtp,
                 config.n_threads,
                 LlamaPoolingType::None,
+                config.eval_callback,
             )?;
 
             Ok::<_, InitWorkerError>(ChatContext {
@@ -1837,10 +1887,27 @@ impl Chat {
     /// continues that conversation.
     pub fn complete(
         &mut self,
-        mut messages: History,
+        messages: History,
         options: Options,
     ) -> Result<TurnGenerator, CompleteError> {
         self.should_stop.store(false, Ordering::Relaxed);
+        self.replace_conversation(messages, options)?;
+        Ok(TurnGenerator::new(self)?)
+    }
+
+    /// Read `messages` without answering, as [`ChatHandle::prefill`] explains.
+    fn prefill(&mut self, messages: History, options: Options) -> Result<(), CompleteError> {
+        self.replace_conversation(messages, options)?;
+        self.sync_context_with_render()?;
+        Ok(())
+    }
+
+    /// Take `messages` as the history and apply `options`, as [`Self::complete`] explains.
+    fn replace_conversation(
+        &mut self,
+        mut messages: History,
+        options: Options,
+    ) -> Result<(), CompleteError> {
         let hoisted = messages.take_system_prompt();
         self.reload_media(&mut messages)?;
         self.apply_options(options)
@@ -1850,8 +1917,7 @@ impl Chat {
             self.system_prompt = Some(system_prompt);
         }
         self.messages = messages;
-
-        Ok(TurnGenerator::new(self)?)
+        Ok(())
     }
 
     /// Re-read the media files referenced by `messages` and relink the parts to
@@ -5333,6 +5399,53 @@ mod tests {
             third >= system_tokens(&chat, &other_prompt),
             "a changed system prompt reused the old checkpoint: {third} tokens decoded"
         );
+    }
+
+    /// Each prefill runs the model, even when the whole prompt is in the cache.
+    #[test]
+    fn test_prefill_with_eval_callback() -> Result<(), Box<dyn std::error::Error>> {
+        // Counts the tensors asked about, which only happens when the graph runs. Asking for
+        // none keeps the pass as fast as without a callback.
+        let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let chat = ChatBuilder::new(test_utils::load_test_model())
+            .with_eval_callback({
+                let asked = asked.clone();
+                move |_tensor, _ask| {
+                    asked.fetch_add(1, Ordering::Relaxed);
+                    false
+                }
+            })
+            .build()?;
+        let messages = vec![Message::new_user("What is 2 + 2?".to_string())];
+        for _ in 0..2 {
+            asked.store(0, Ordering::Relaxed);
+            chat.prefill(messages.clone(), Options::new())?;
+            assert!(asked.load(Ordering::Relaxed) > 0);
+        }
+        let answer = chat.complete(messages, Options::new())?.completed()?;
+        assert!(!answer.is_empty());
+        Ok(())
+    }
+
+    /// A prefill or complete of a prefilled list doesn't read it again. llama.cpp reports
+    /// at least one prompt token, so 1 means none.
+    #[test]
+    fn test_prefill_then_complete() -> Result<(), Box<dyn std::error::Error>> {
+        let mut chat = Chat::new(test_utils::load_test_model(), ChatConfig::default())?;
+        let messages = || History::new(vec![Message::new_user("What is 2 + 2?".to_string())]);
+        chat.prefill(messages()?, Options::new())?;
+        let decoded = prompt_tokens_decoded(&mut chat, |chat| {
+            chat.prefill(messages().unwrap(), Options::new()).unwrap();
+        });
+        assert_eq!(decoded, 1, "a second prefill read the prompt again");
+        let mut turn = None;
+        let decoded = prompt_tokens_decoded(&mut chat, |chat| {
+            turn = Some(chat.complete(messages().unwrap(), Options::new()).unwrap());
+        });
+        assert_eq!(decoded, 1, "complete read the prefilled prompt again");
+        let answer = turn.unwrap().response(&mut chat, Some(64), true)?;
+        assert!(!answer.content.is_empty());
+        Ok(())
     }
 
     // Template rendering tests have been moved to template.rs module
