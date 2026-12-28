@@ -3361,7 +3361,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tokenizers",
  "tokio",
- "tokio-stream",
  "tracing",
  "tracing-subscriber",
  "unicode-normalization",
@@ -3382,7 +3381,6 @@ dependencies = [
  "log",
  "nobodywho",
  "nom 8.0.0",
- "regex",
  "serde_json",
  "tracing",
 ]
@@ -3410,7 +3408,6 @@ dependencies = [
 name = "nobodywho-python"
 version = "6.0.0"
 dependencies = [
- "futures",
  "log",
  "nobodywho",
  "nom 8.0.0",
@@ -3418,7 +3415,6 @@ dependencies = [
  "pyo3-async-runtimes",
  "pyo3-log",
  "pythonize",
- "rand 0.10.3",
  "serde",
  "serde_json",
  "tokio",

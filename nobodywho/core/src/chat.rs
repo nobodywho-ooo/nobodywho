@@ -281,19 +281,6 @@ impl History {
     pub fn push_tool_response(&mut self, name: String, content: impl Into<MessageContent>) {
         self.0.push(Message::new_tool(name, content));
     }
-
-    /// The one role that can break the invariant, so the one push that can fail.
-    pub fn push_system(
-        &mut self,
-        content: impl Into<MessageContent>,
-    ) -> Result<(), InvalidHistoryError> {
-        let content = content.into();
-        if !content.media_parts().is_empty() {
-            return Err(InvalidHistoryError::MediaInSystemMessage);
-        }
-        self.0.push(Message::System { content });
-        Ok(())
-    }
 }
 
 /// A trailing assistant message would render without a generation prompt, making
@@ -2843,13 +2830,6 @@ mod tests {
             ]),
             Err(InvalidHistoryError::MediaInSystemMessage)
         ));
-
-        let mut history = History::new(vec![]).expect("an empty history is a fine history");
-        assert!(matches!(
-            history.push_system(vec![ContentPart::image("example.png")]),
-            Err(InvalidHistoryError::MediaInSystemMessage)
-        ));
-        assert!(history.is_empty());
     }
 
     #[test]

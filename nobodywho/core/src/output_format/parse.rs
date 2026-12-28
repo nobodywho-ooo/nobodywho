@@ -14,7 +14,8 @@ impl ResolvedFormat {
     /// The calls in one block of tool calls, given the text between its
     /// `begin` and `end`. `tools` is only used to read argument values by
     /// their schema type.
-    pub fn parse_tool_calls(
+    #[cfg(test)]
+    pub(super) fn parse_tool_calls(
         &self,
         text: &str,
         tools: &[Tool],
