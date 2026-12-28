@@ -351,7 +351,7 @@ impl SamplerConfig {
             }
             GrammarStep::Regex(pattern) => llguidance_sampler(model, "regex", &pattern, &[]),
             GrammarStep::Lark(lark) => {
-                let lark = gbnf::gbnf_to_lark::any_to_lark(&lark)
+                let lark = crate::gbnf_to_lark::any_to_lark(&lark)
                     .map_err(|e| SamplerError::GbnfConversionError(e.to_string()))?;
                 llguidance_sampler(model, "lark", &lark, &[])
             }

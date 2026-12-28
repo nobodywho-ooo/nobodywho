@@ -23,6 +23,7 @@ The main implementation is in `nobodywho/core/src/`:
 - [`output_format/`](nobodywho/core/src/output_format) - Each model family's tool call and reasoning syntax, with grammar-based constraining and parsing
 - [`response_parser.rs`](nobodywho/core/src/response_parser.rs) - Reads a response from generated tokens: the text to stream, the tool calls and what the history keeps; the only part of reading a response that depends on the model
 - [`errors.rs`](nobodywho/core/src/errors.rs) - Error types using `thiserror`
+- [`gbnf_to_lark.rs`](nobodywho/core/src/gbnf_to_lark.rs) - Converts user-supplied GBNF grammars to Lark for llguidance
 - [`sampler_config.rs`](nobodywho/core/src/sampler_config.rs) - Sampling configuration
 
 ### Language Bindings
@@ -51,7 +52,7 @@ Uses `thiserror` crate for error types. All errors are defined in [`errors.rs`](
 - `tokio` - Async runtime
 - `serde` / `serde_json` - Serialization
 - `minijinja` - Template rendering for chat templates
-- `gbnf` - Grammar-based tool calling
+- `llguidance` - Grammar-constrained generation
 - `tracing` - Logging framework
 
 ## Build & Test
