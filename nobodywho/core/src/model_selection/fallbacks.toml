@@ -1,0 +1,20 @@
+# Fallbacks for "auto" when no candidate meets the constraints: smaller than any candidate and not
+# scored (the old memory table's smallest models). Not generated: the numbers come the same way as
+# candidates.toml's, from model-hardware-fit's dry run (tools/dryrun/to_toml.py dry/fit, Vulkan and
+# CPU), on 2026-12-15. Qwen3-0.6B, our test model, is the smallest.
+
+[[candidate]]
+name = "Qwen_Qwen3.5-0.8B-Q4_K_M-vendor-sampling"
+url = "hf://NobodyWho/Qwen_Qwen3.5-0.8B-GGUF/Qwen_Qwen3.5-0.8B-Q4_K_M-vendor-sampling.gguf"
+context_max = 262144
+decode_gb = 0.522
+gpu = { fixed_gib = 1.27, per_1k_ctx_gib = 0.0137 }
+cpu = { fixed_gib = 1.28, per_1k_ctx_gib = 0.0127 }
+
+[[candidate]]
+name = "Qwen_Qwen3-0.6B-Q4_K_M"
+url = "hf://NobodyWho/Qwen_Qwen3-0.6B-GGUF/Qwen_Qwen3-0.6B-Q4_K_M.gguf"
+context_max = 32768
+decode_gb = 0.391
+gpu = { fixed_gib = 0.75, per_1k_ctx_gib = 0.111 }
+cpu = { fixed_gib = 0.87, per_1k_ctx_gib = 0.110 }

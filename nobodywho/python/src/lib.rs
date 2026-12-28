@@ -177,6 +177,32 @@ fn resolve_on_download_progress(
     }) as nobodywho::llm::DownloadProgressCallback))
 }
 
+impl Model {
+    fn load(
+        model_path: &str,
+        use_gpu_if_available: bool,
+        mmproj_path: Option<&str>,
+        draft_path: Option<&str>,
+        on_download_progress: Option<Py<PyAny>>,
+        fit: nobodywho::memory::OffloadFit,
+    ) -> PyResult<Self> {
+        let download = PythonDownloadContext::new();
+        let progress = download.resolve_progress(on_download_progress)?;
+        let model = download.finish(nobodywho::llm::get_model_fitted(
+            model_path,
+            use_gpu_if_available,
+            mmproj_path,
+            draft_path,
+            progress,
+            Some(download.cancellation_callback()),
+            fit,
+        ))?;
+        Ok(Self {
+            model: Arc::new(model),
+        })
+    }
+}
+
 #[pymethods]
 impl Model {
     /// Create a new Model from a GGUF file.
@@ -230,19 +256,14 @@ impl Model {
                 })
             })
             .transpose()?;
-        let download = PythonDownloadContext::new();
-        let progress = download.resolve_progress(on_download_progress)?;
-        let model = download.finish(nobodywho::llm::get_model_cancellable(
+        Self::load(
             path_str,
             use_gpu_if_available,
             mmproj_str,
             draft_str,
-            progress,
-            Some(download.cancellation_callback()),
-        ))?;
-        Ok(Self {
-            model: Arc::new(model),
-        })
+            on_download_progress,
+            Default::default(),
+        )
     }
 
     /// Asynchronously load a model from a GGUF file.
@@ -4476,6 +4497,209 @@ impl Tool {
     }
 }
 
+/// A device for model selection: this one (`detect_device()`), or an idle one described for a
+/// what-if (`Device(...)`), with memory bandwidths from nobodywho's chip table.
+///
+/// Args:
+///     ram_gib: Total RAM in GiB.
+///     accelerator: What runs the model: "metal" (Apple silicon), "discrete_gpu",
+///         "integrated_gpu" or "cpu".
+///     gpu_name: The GPU's name as llama.cpp reports it, e.g. "NVIDIA GeForce RTX 4060 Laptop GPU"
+///         or "Apple M4". Used to look up its memory bandwidth.
+///     cpu_name: The CPU's name, e.g. "AMD Ryzen AI 7 350". Used to look up the RAM's bandwidth.
+///     vram_gib: A discrete GPU's free VRAM in GiB. Ignored for other accelerators.
+///     gpu_memory_gib: For "metal" or "integrated_gpu", the RAM in GiB the GPU may use, e.g. Metal's
+///         `recommendedMaxWorkingSetSize` (`detect_device()` reads it). Without it, the model may
+///         use 80% of the RAM.
+#[pyclass(from_py_object)]
+#[derive(Clone)]
+pub struct Device {
+    inner: nobodywho::model_selection::Device,
+}
+
+#[pymethods]
+impl Device {
+    #[new]
+    #[pyo3(signature = (ram_gib, accelerator = "cpu", gpu_name = None, cpu_name = "unknown CPU", vram_gib = 0.0, gpu_memory_gib = None))]
+    fn new(
+        ram_gib: f64,
+        accelerator: &str,
+        gpu_name: Option<String>,
+        cpu_name: &str,
+        vram_gib: f64,
+        gpu_memory_gib: Option<f64>,
+    ) -> PyResult<Self> {
+        use nobodywho::model_selection::Accelerator;
+        let accelerator = match accelerator {
+            "metal" => Accelerator::Metal,
+            "discrete_gpu" => Accelerator::DiscreteGpu,
+            "integrated_gpu" => Accelerator::IntegratedGpu,
+            "cpu" => Accelerator::Cpu,
+            other => {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "accelerator must be 'metal', 'discrete_gpu', 'integrated_gpu' or 'cpu', got {other:?}"
+                )));
+            }
+        };
+        let gib = |g: f64| (g * (1u64 << 30) as f64) as u64;
+        let mut inner = nobodywho::model_selection::Device::describe(
+            accelerator,
+            gpu_name,
+            cpu_name.to_string(),
+            gib(ram_gib),
+            gib(vram_gib),
+        );
+        if matches!(accelerator, Accelerator::Metal | Accelerator::IntegratedGpu) {
+            inner.ram_cap = gpu_memory_gib.map(gib);
+        }
+        Ok(Self { inner })
+    }
+
+    fn __repr__(&self) -> String {
+        format!("Device({})", self.inner.summary())
+    }
+}
+
+/// Detect this device as model selection sees it.
+#[pyfunction]
+#[pyo3(signature = (use_gpu = true) -> "Device")]
+fn detect_device(use_gpu: bool) -> PyResult<Device> {
+    nobodywho::model_selection::Device::detect(use_gpu)
+        .map(|inner| Device { inner })
+        .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))
+}
+
+/// The model `pick_model` selected, with what decided it.
+#[pyclass(get_all)]
+pub struct Selection {
+    /// The candidate's name, e.g. "Qwen3.5-9B-Q4_K_M".
+    pub name: String,
+    /// Pass this to `Model(...)`; it is downloaded on first use.
+    pub model_path: String,
+    /// nobodywho's quality score, 0-100.
+    pub quality: f64,
+    /// The context size to create chats with: what the memory budget holds, up to `max_ctx` and
+    /// the model's trained length.
+    pub n_ctx: u32,
+    pub predicted_decode_tok_s: f64,
+    /// Memory at `min_ctx`, in GiB.
+    pub memory_gib: f64,
+    /// Where the model runs, e.g. "on the GPU, 5.6 GiB of it in RAM".
+    pub placement: String,
+    /// The prediction uses a default bandwidth, because a chip isn't in nobodywho's table.
+    pub speed_guessed: bool,
+    /// Why this model: the budget, the prediction, and the smarter models that were rejected.
+    pub reason: String,
+    /// VRAM `load()` leaves free, beyond its usual margin.
+    pub vram_reserve_bytes: u64,
+    /// Whether the pick may use the GPU; `load()` does the same.
+    pub use_gpu: bool,
+}
+
+#[pymethods]
+impl Selection {
+    /// Load the selected model (downloading it on first use), with room on the GPU for `n_ctx`.
+    #[pyo3(signature = (on_download_progress: "typing.Callable[[int, int], None] | None" = None) -> "Model")]
+    fn load(&self, on_download_progress: Option<Py<PyAny>>) -> PyResult<Model> {
+        Model::load(
+            &self.model_path,
+            self.use_gpu,
+            None,
+            None,
+            on_download_progress,
+            nobodywho::memory::OffloadFit {
+                n_ctx: self.n_ctx,
+                vram_reserve_bytes: self.vram_reserve_bytes,
+            },
+        )
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "Selection(name={:?}, n_ctx={}, predicted_decode_tok_s={:.1}, placement={:?})",
+            self.name, self.n_ctx, self.predicted_decode_tok_s, self.placement
+        )
+    }
+}
+
+/// Pick a model for this device (or for `device`): among those that fit the memory budget at
+/// `min_ctx` and are predicted to decode at least `min_decode_tok_s`, the fastest of those within
+/// 2 quality points (our scores' noise) of the smartest.
+///
+/// The RAM budget counts from the device's total RAM, not from what is free right now, so on a
+/// desktop the pick doesn't change with what else is open. A discrete GPU's free VRAM comes on
+/// top. The context grows into what is left of the memory the model is in (RAM only up to what
+/// is free now). A model that spills from VRAM to RAM grows its context while it keeps 90% of
+/// its speed at `min_ctx` (and the floor). The predicted speed is with the offload fitted for
+/// that context, for a short conversation.
+///
+/// Args:
+///     min_decode_tok_s: Decode speed the model must reach, in tokens per second.
+///     min_ctx: The smallest context the app works with. The rest of the budget grows it.
+///     max_ctx: The largest context to plan for, by default 32768: the cache is allocated when
+///         a chat is created, and longer contexts are slow to fill. None for the model's trained
+///         length. At least `min_ctx`.
+///     reserve_bytes: RAM to leave for the OS and other apps; the device's own limit (on a Mac,
+///         Metal's working-set limit) still applies. By default that limit alone, or without one
+///         a fifth of the RAM.
+///     vram_reserve_bytes: VRAM to leave free on a discrete GPU, e.g. for a game's rendering,
+///         beyond the 0.5 GiB per GPU loading keeps. `selection.load()` keeps it too.
+///     use_gpu: Pick and load for the GPU. Defaults to True. With `device`, it only affects loading.
+///     device: A `Device` to pick for instead of this one (a what-if).
+///
+/// Returns:
+///     A `Selection`. Load it with `selection.load()`, and create chats with
+///     `n_ctx=selection.n_ctx`.
+///
+/// Raises:
+///     RuntimeError: If no model meets the constraints; the message says why each was rejected.
+///     ValueError: If a constraint is invalid.
+#[pyfunction]
+#[pyo3(signature = (min_decode_tok_s = 20.0, min_ctx = 4096, max_ctx = Some(32768), reserve_bytes = None, vram_reserve_bytes = 0, use_gpu = true, device = None) -> "Selection")]
+fn pick_model(
+    min_decode_tok_s: f64,
+    min_ctx: u32,
+    max_ctx: Option<u32>,
+    reserve_bytes: Option<u64>,
+    vram_reserve_bytes: u64,
+    use_gpu: bool,
+    device: Option<Device>,
+) -> PyResult<Selection> {
+    use nobodywho::model_selection as ms;
+    // The signature's literal default, so the stubs show it.
+    const _: () = assert!(ms::DEFAULT_MAX_CTX == 32768);
+    let constraints = ms::Constraints {
+        min_ctx,
+        max_ctx,
+        min_decode_tok_s,
+        reserve_bytes,
+        vram_reserve_bytes,
+    };
+    let result = match device {
+        Some(d) => ms::select_model(&constraints, &d.inner),
+        None => ms::select_model_here(&constraints, use_gpu),
+    };
+    let s = result.map_err(|e| match e {
+        ms::SelectionError::InvalidConstraint(_) => {
+            pyo3::exceptions::PyValueError::new_err(e.to_string())
+        }
+        _ => pyo3::exceptions::PyRuntimeError::new_err(e.to_string()),
+    })?;
+    Ok(Selection {
+        name: s.name.to_string(),
+        model_path: s.model_path.to_string(),
+        quality: s.quality,
+        n_ctx: s.n_ctx,
+        predicted_decode_tok_s: s.predicted_decode_tok_s,
+        memory_gib: s.memory_gib,
+        placement: s.placement,
+        speed_guessed: s.speed_guessed,
+        reason: s.reason,
+        vram_reserve_bytes: s.vram_reserve_bytes,
+        use_gpu,
+    })
+}
+
 /// Context usage statistics returned by `Chat.stats()` and `ChatAsync.stats()`.
 #[pyclass(get_all)]
 pub struct ChatStats {
@@ -5418,6 +5642,8 @@ pub mod nobodywhopython {
     #[pymodule_export]
     use super::DecisionAsync;
     #[pymodule_export]
+    use super::Device;
+    #[pymodule_export]
     use super::Encoder;
     #[pymodule_export]
     use super::EncoderAsync;
@@ -5452,6 +5678,8 @@ pub mod nobodywhopython {
     #[pymodule_export]
     use super::SamplerPresets;
     #[pymodule_export]
+    use super::Selection;
+    #[pymodule_export]
     use super::SpeechToText;
     #[pymodule_export]
     use super::SpeechToTextAsync;
@@ -5474,9 +5702,13 @@ pub mod nobodywhopython {
     #[pymodule_export]
     use super::cosine_similarity;
     #[pymodule_export]
+    use super::detect_device;
+    #[pymodule_export]
     use super::download_model;
     #[pymodule_export]
     use super::get_cached_models;
+    #[pymodule_export]
+    use super::pick_model;
     #[pymodule_export]
     use super::python_tool;
     #[pymodule_export]
