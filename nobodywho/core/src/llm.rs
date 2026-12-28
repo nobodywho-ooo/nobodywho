@@ -357,9 +357,6 @@ pub fn download_model_cancellable(
     )
 }
 
-pub type WriteOutput =
-    crate::stream::StreamOutput<Box<dyn miette::Diagnostic + Send + Sync + 'static>>;
-
 #[cfg(test)]
 mod tests {
     use super::*;

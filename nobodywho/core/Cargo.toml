@@ -37,14 +37,11 @@ tokio = { version = "1.43.0", features = [
     "rt",
     "macros",
 ] }
-tokio-stream = "0.1.17"
 tracing = { version = "0.1.41", features = ["log"] }
-tracing-subscriber = "0.3.19"
 regex = "1.11.1"
 serde_json = { version = "1.0.140", features = ["preserve_order"] }
 nom = "8.0.0"
 rand = "0.10.2"
-futures = "0.3.31"
 ahash = "0.8.12"
 indexmap = { version = "2.13.0", features = ["serde"] }
 ureq = { version = "3", default-features = false }
@@ -151,6 +148,6 @@ ort = { version = "=2.0.0-rc.15", default-features = false, features = [
 # For now, we just disable it. This will fail at runtime if the user calls any of these APIs.
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["alternative-backend"] }
 
-# Unifies host bitflags features (uniffi enables `std`) so llama-cpp-sys-2 is only built once.
-[build-dependencies]
-bitflags = { version = "2", features = ["std"] }
+[dev-dependencies]
+futures = "0.3.31"
+tracing-subscriber = "0.3.19"

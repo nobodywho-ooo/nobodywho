@@ -157,13 +157,6 @@ impl MessageContent {
         }
     }
 
-    pub fn media_paths(&self) -> Vec<&Path> {
-        self.media_parts()
-            .into_iter()
-            .filter_map(ContentPart::path)
-            .collect()
-    }
-
     /// Kept separate from [`Deserialize`] so [`Serialize`] can use it to decide
     /// whether a value needs the `raw` wrapper.
     fn from_value(value: Value) -> Result<Self, String> {

@@ -446,27 +446,6 @@ impl From<InitContextError> for InitWorkerError {
     }
 }
 
-#[derive(Debug, thiserror::Error)]
-pub enum WorkerError {
-    #[error("Could not determine number of threads available: {0}")]
-    ThreadCount(#[from] std::io::Error),
-
-    #[error("Could not create context: {0}")]
-    CreateContext(#[from] llama_cpp_2::LlamaContextLoadError),
-
-    #[error("Could not initialize worker: {0}")]
-    InitWorker(#[from] InitWorkerError),
-
-    #[error("Error reading string: {0}")]
-    Read(#[from] ReadError),
-
-    #[error("Error getting embeddings: {0}")]
-    Embeddings(#[from] llama_cpp_2::EmbeddingsError),
-
-    #[error("Could not send newly generated token out to the game engine.")]
-    Send, // this is actually a SendError<LLMOutput>, but that becomes recursive and weird
-}
-
 /// A setter's failure. Every variant but the first is the worker rejecting the
 /// value; the setter leaves the chat as it was, and the worker keeps running.
 #[derive(Debug, thiserror::Error, miette::Diagnostic)]
@@ -570,9 +549,6 @@ pub enum DecisionError {
 
     #[error("Invalid decision output: {0}")]
     InvalidOutput(String),
-
-    #[error("Decision worker terminated before responding")]
-    WorkerTerminated,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -941,14 +917,6 @@ pub(crate) enum ChatWorkerError {
     Setter(#[from] SetterError),
 }
 
-#[derive(Debug, thiserror::Error)]
-pub enum InferenceError {
-    #[error("Error reading tokens: {0}")]
-    Read(#[from] ReadError),
-
-    #[error("Error while generating response: {0}")]
-    GenerateResponse(#[from] GenerateResponseError),
-}
 #[derive(Debug, thiserror::Error, miette::Diagnostic)]
 pub enum GenerateResponseError {
     #[error("Error reading generated tokens back after context shift: {0}")]
@@ -983,9 +951,6 @@ pub enum SamplingParameterError {
 
 #[derive(Debug, thiserror::Error)]
 pub enum SamplerError {
-    #[error("Sample step is missing in the sampler! Maybe you did forget to add .sample() call?")]
-    MissingSampleStep,
-
     #[error("Could not initialize llguidance grammar: {0}")]
     LlguidanceGrammarError(String),
 
@@ -1115,13 +1080,6 @@ pub enum MultimodalError {
 
 #[derive(Debug, thiserror::Error)]
 pub enum TokenizationError {
-    #[error("Failed to tokenize image {image_index} of {total_images}: {error}")]
-    ImageTokenizationFailed {
-        image_index: usize,
-        total_images: usize,
-        error: String,
-    },
-
     #[error("Projection model failed to tokenize image bitmap: {0}")]
     ProjectionTokenizationError(String),
 

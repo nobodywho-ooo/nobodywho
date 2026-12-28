@@ -10536,10 +10536,6 @@ rec {
             features = [ "bundled-data-en" "bundled-data-es" "bundled-data-fr" "bundled-data-it" "bundled-data-pt" ];
           }
           {
-            name = "futures";
-            packageId = "futures";
-          }
-          {
             name = "gbnf";
             packageId = "gbnf";
           }
@@ -10727,17 +10723,9 @@ rec {
             features = [ "rt-multi-thread" ];
           }
           {
-            name = "tokio-stream";
-            packageId = "tokio-stream";
-          }
-          {
             name = "tracing";
             packageId = "tracing";
             features = [ "log" ];
-          }
-          {
-            name = "tracing-subscriber";
-            packageId = "tracing-subscriber";
           }
           {
             name = "unicode-normalization";
@@ -10773,11 +10761,14 @@ rec {
             packageId = "yoke";
           }
         ];
-        buildDependencies = [
+        devDependencies = [
           {
-            name = "bitflags";
-            packageId = "bitflags 2.13.2";
-            features = [ "std" ];
+            name = "futures";
+            packageId = "futures";
+          }
+          {
+            name = "tracing-subscriber";
+            packageId = "tracing-subscriber";
           }
         ];
         features = {
@@ -10814,10 +10805,6 @@ rec {
           {
             name = "nom";
             packageId = "nom 8.0.0";
-          }
-          {
-            name = "regex";
-            packageId = "regex";
           }
           {
             name = "serde_json";
@@ -10910,10 +10897,6 @@ rec {
         libName = "nobodywho_python";type = [ "cdylib" ];
         dependencies = [
           {
-            name = "futures";
-            packageId = "futures";
-          }
-          {
             name = "log";
             packageId = "log";
           }
@@ -10943,10 +10926,6 @@ rec {
           {
             name = "pythonize";
             packageId = "pythonize";
-          }
-          {
-            name = "rand";
-            packageId = "rand 0.10.3";
           }
           {
             name = "serde";

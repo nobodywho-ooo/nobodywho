@@ -184,10 +184,6 @@ impl TokenizerChunks {
         self.chunks.get(index)
     }
 
-    pub fn list_ids(&self) -> Vec<&str> {
-        self.chunks.iter().map(|chunk| chunk.id()).collect()
-    }
-
     pub fn append(&mut self, other: TokenizerChunk) -> &mut Self {
         let next = match (self.chunks.pop(), other) {
             (Some(TokenizerChunk::Text(tokens, _)), TokenizerChunk::Text(other_tokens, _)) => {
