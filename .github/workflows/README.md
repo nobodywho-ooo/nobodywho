@@ -15,7 +15,7 @@ The one exception is `changesets.yml`, a standalone PR check that validates `.ch
 | bucket | what runs | path trigger | always on |
 |---|---|---|---|
 | `lint` | rustfmt + clippy + `flutter analyze` (binding + test app) | any | every event |
-| `regen` | uniffi/flutter bindings regen-drift | `core/`, `uniffi/`, `grammar/`, `Cargo.*`, `*/generated/`, binding config | main, tag |
+| `regen` | uniffi/flutter bindings regen-drift | `core/`, `uniffi/`, `Cargo.*`, `*/generated/`, binding config | main, tag |
 | `rust_core` | `nix flake check` | `core/` | main, tag |
 | `python` | wheels + pytest + pip-install + multimodal (+ always-on static checks: ruff/ty/stubs) | `python/` | main, tag |
 | `python_models` | 6-model tool-calling matrix (linux wheel only) | `core/` | main, tag |
