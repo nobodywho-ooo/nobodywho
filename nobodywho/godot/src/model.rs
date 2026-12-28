@@ -87,6 +87,13 @@ impl NobodyWhoModel {
     fn get_source(&self) -> GString {
         GString::from(self.inner.source())
     }
+
+    /// A name to show to users, e.g. `Qwen3 0.6B`. With `auto`, this names the model that was selected.
+    /// Not an identifier: different models, or quantizations of one, can share a name.
+    #[func]
+    fn get_name(&self) -> GString {
+        GString::from(self.inner.name())
+    }
 }
 
 impl NobodyWhoModel {

@@ -32,6 +32,8 @@ let chat = try await Chat.fromPath(
 )
 ```
 
+With `"auto"`, load the model with `Model.load` and read `model.name` to see which one was selected.
+
 When loading from a remote URL, you can track download progress with the `onDownloadProgress` callback:
 
 ```swift

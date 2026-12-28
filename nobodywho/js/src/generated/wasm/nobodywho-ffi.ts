@@ -723,6 +723,11 @@ const DEFINITIONS = {
       ret: FfiType.UInt32,
       hasRustCallStatus: true,
     },
+    uniffi_nobodywho_uniffi_fn_method_rustmodel_name: {
+      args: [FfiType.Handle],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
     uniffi_nobodywho_uniffi_fn_method_rustmodel_source: {
       args: [FfiType.Handle],
       ret: FfiType.RustBuffer,
@@ -1209,6 +1214,11 @@ const DEFINITIONS = {
       hasRustCallStatus: false,
     },
     uniffi_nobodywho_uniffi_checksum_method_rustmodel_max_ctx: {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    uniffi_nobodywho_uniffi_checksum_method_rustmodel_name: {
       args: [],
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
@@ -1977,6 +1987,10 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): number;
+  uniffi_nobodywho_uniffi_fn_method_rustmodel_name(
+    uniffiSelf: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   uniffi_nobodywho_uniffi_fn_method_rustmodel_source(
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
@@ -2249,6 +2263,7 @@ interface NativeModuleInterface {
   uniffi_nobodywho_uniffi_checksum_method_rustencoder_encode(): number;
   uniffi_nobodywho_uniffi_checksum_method_rustencoder_encode_batch(): number;
   uniffi_nobodywho_uniffi_checksum_method_rustmodel_max_ctx(): number;
+  uniffi_nobodywho_uniffi_checksum_method_rustmodel_name(): number;
   uniffi_nobodywho_uniffi_checksum_method_rustmodel_source(): number;
   uniffi_nobodywho_uniffi_checksum_constructor_rustspeechtotext_new(): number;
   uniffi_nobodywho_uniffi_checksum_method_rustspeechtotext_transcribe_file(): number;

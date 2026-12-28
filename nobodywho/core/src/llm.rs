@@ -34,6 +34,7 @@ pub(crate) static LLAMA_BACKEND: LazyLock<LlamaBackend> = LazyLock::new(|| {
 #[derive(Debug)]
 pub struct Model {
     source: String,
+    name: String,
     pub(crate) language_model: LlamaModel,
     pub(crate) projection_model: Option<Mutex<ProjectionModel>>,
     pub(crate) draft_model: Option<DraftModel>,
@@ -64,6 +65,15 @@ impl Model {
         &self.source
     }
 
+    /// A name to show to users, e.g. `Qwen3 0.6B`: the one in the GGUF metadata, or the
+    /// file name without its extension if there is none. With `auto`, this names the model
+    /// that was selected.
+    ///
+    /// Not an identifier: different models, or quantizations of one, can share a name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     /// Returns true if this model can generate text (i.e. is an autoregressive decoder).
     ///
     /// Generative models never pool token representations, so `<arch>.pooling_type` is absent
@@ -87,6 +97,26 @@ impl Model {
             .unwrap_or(LlamaPoolingType::Unspecified)
             == LlamaPoolingType::Unspecified
     }
+}
+
+/// See [`Model::name`].
+fn display_name(metadata_name: Option<&str>, path: &std::path::Path) -> String {
+    if let Some(name) = metadata_name.map(str::trim).filter(|name| !name.is_empty()) {
+        return name.to_owned();
+    }
+    let stem = path.file_stem().unwrap_or(path.as_os_str());
+    let stem = stem.to_string_lossy();
+    strip_shard_suffix(&stem).to_owned()
+}
+
+/// `model-00001-of-00002` → `model`, as llama.cpp names the parts of a split GGUF.
+fn strip_shard_suffix(stem: &str) -> &str {
+    let is_number = |s: &str| s.len() == 5 && s.bytes().all(|b| b.is_ascii_digit());
+    stem.rsplit_once("-of-")
+        .filter(|(_, total)| is_number(total))
+        .and_then(|(rest, _)| rest.rsplit_once('-'))
+        .filter(|(_, part)| is_number(part))
+        .map_or(stem, |(name, _)| name)
 }
 
 pub fn has_gpu_backend() -> bool {
@@ -325,8 +355,14 @@ pub fn get_model_cancellable(
         }
     };
 
+    let name = display_name(
+        language_model.meta_val_str("general.name").ok().as_deref(),
+        &real_model_path,
+    );
+
     Ok(Model {
         source,
+        name,
         language_model,
         projection_model,
         draft_model,
@@ -371,6 +407,32 @@ mod tests {
         let model = crate::test_utils::load_test_model();
         let source = std::env::var("TEST_MODEL").unwrap_or_else(|_| "model.gguf".to_string());
         assert_eq!(model.source(), source);
+    }
+
+    #[test]
+    fn model_is_named_after_its_metadata() {
+        let model = crate::test_utils::load_test_model();
+        let name = model.language_model.meta_val_str("general.name").unwrap();
+        assert_eq!(model.name(), name);
+    }
+
+    #[test]
+    fn display_name_prefers_metadata() {
+        let path = std::path::Path::new("models/some-file.gguf");
+        assert_eq!(display_name(Some("Qwen3 0.6B"), path), "Qwen3 0.6B");
+        assert_eq!(display_name(Some(" Qwen3 0.6B\n"), path), "Qwen3 0.6B");
+    }
+
+    #[test]
+    fn display_name_falls_back_to_the_file_name() {
+        let name = |path: &str| display_name(None, std::path::Path::new(path));
+        assert_eq!(name("models/Qwen3-0.6B-Q4_K_M.gguf"), "Qwen3-0.6B-Q4_K_M");
+        assert_eq!(name("Qwen4-35B-00001-of-00002.gguf"), "Qwen4-35B");
+        assert_eq!(name("best-of-00002.gguf"), "best-of-00002");
+        assert_eq!(name("model"), "model");
+
+        let path = std::path::Path::new("model.gguf");
+        assert_eq!(display_name(Some("  "), path), "model");
     }
 
     #[test]
