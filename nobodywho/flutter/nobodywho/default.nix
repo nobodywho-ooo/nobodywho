@@ -59,7 +59,8 @@ flutter.buildFlutterApplication {
     mkdir -p "$XDG_CACHE_HOME/nobodywho/models"
     cp -R ${models.TEST_WHISPER_HF_CACHE}/onnx-community "$XDG_CACHE_HOME/nobodywho/models/"
 
-    flutter test --fail-fast test/
+    # One file at a time, since two at once use more memory than the CI runner has.
+    flutter test --concurrency=1 --fail-fast test/
 
     runHook postCheck
   '';
