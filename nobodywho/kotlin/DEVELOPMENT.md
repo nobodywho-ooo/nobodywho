@@ -12,30 +12,37 @@ Android library for running LLMs locally with Vulkan/Metal GPU acceleration. Use
 
 ```
 kotlin/
-├── build.gradle.kts             # Android library build config + maven publishing
-├── settings.gradle.kts          # Gradle settings (plugin versions)
+├── build.gradle.kts             # Shared version, POM metadata and signing
+├── settings.gradle.kts          # Gradle modules and plugin versions
 ├── gradle/                      # Gradle wrapper
-├── src/                         # Hand-written Kotlin wrappers
-│   ├── Chat.kt                  # Chat session (ask, streaming, tools, history)
-│   ├── Model.kt                 # Model loading (local path, URL, HuggingFace)
-│   ├── Tool.kt                  # Tool via KFunction reflection
-│   ├── TokenStream.kt           # Coroutine Flow for streaming
-│   ├── Encoder.kt               # Embedding generation
-│   ├── CrossEncoder.kt          # Document reranking
-│   ├── Prompt.kt                # Multimodal prompts (text, image, audio)
-│   ├── SamplerPresets.kt        # Factory methods for common sampler configs
-│   ├── SamplerDsl.kt            # DSL builder for sampler configs
-│   ├── SchemaUtils.kt           # JSON Schema generation from Kotlin types
-│   ├── Utils.kt                 # Cosine similarity helper
-│   ├── Exports.kt               # Re-exports and Message wrapper (see below)
-│   └── main/AndroidManifest.xml
-├── generated/                   # Generated bindings (committed, regenerate when Rust API changes)
-│   └── uniffi/nobodywho/
-│       └── nobodywho.kt
-└── test/                        # Tests
-    ├── SchemaUtilsTest.kt       # Unit tests for JSON Schema generation
-    ├── SamplerDslTest.kt        # Unit tests for sampler DSL builder
-    └── IntegrationTest.kt       # Integration tests (requires native lib + model)
+├── android/                     # Android library (AAR) module
+├── jvm/                         # Desktop JVM library module
+└── common/                      # Code shared by both modules
+    ├── src/                     # Hand-written Kotlin wrappers
+    │   ├── Chat.kt              # Chat session (ask, streaming, tools, history)
+    │   ├── Model.kt             # Model loading (local path, URL, HuggingFace)
+    │   ├── Tool.kt              # Tool via KFunction reflection
+    │   ├── TokenStream.kt       # Coroutine Flow for streaming
+    │   ├── Encoder.kt           # Embedding generation
+    │   ├── CrossEncoder.kt      # Document reranking
+    │   ├── Decision.kt          # Decision models
+    │   ├── SpeechToText.kt      # Speech transcription
+    │   ├── TextToSpeech.kt      # Speech synthesis
+    │   ├── Vad.kt               # Voice activity detection
+    │   ├── Prompt.kt            # Multimodal prompts (text, image, audio)
+    │   ├── SamplerPresets.kt    # Factory methods for common sampler configs
+    │   ├── SamplerDsl.kt        # DSL builder for sampler configs
+    │   ├── SchemaUtils.kt       # JSON Schema generation from Kotlin types
+    │   ├── Utils.kt             # Cosine similarity helper
+    │   └── Exports.kt           # Re-exports and Message wrapper (see below)
+    ├── generated/               # Generated bindings (committed, regenerate when Rust API changes)
+    │   └── uniffi/nobodywho/
+    │       └── nobodywho.kt
+    └── test/                    # Tests
+        ├── SchemaUtilsTest.kt   # Unit tests for JSON Schema generation
+        ├── SamplerDslTest.kt    # Unit tests for sampler DSL builder
+        ├── DecisionSerializationTest.kt # Unit tests for decision serialization
+        └── IntegrationTest.kt   # Integration tests (requires native lib + model)
 ```
 
 ## When to regenerate bindings
@@ -48,10 +55,11 @@ cargo build -p nobodywho-uniffi
 cargo run --bin uniffi-bindgen -- generate \
   --library target/debug/libnobodywho_uniffi.so \
   --language kotlin \
-  --out-dir kotlin/generated
+  --no-format \
+  --out-dir kotlin/common/generated
 ```
 
-**After regenerating:** Check that the wrapper classes in `src/` still match the generated API. In particular:
+**After regenerating:** Check that the wrapper classes in `common/src/` still match the generated API. In particular:
 - `SamplerPresets.kt` — new sampler preset functions may need wrapping
 - `Exports.kt` — new data types used in public APIs may need type aliases
 - Import aliases in wrapper files (`RustChat`, `RustModel`, etc.) — names may change

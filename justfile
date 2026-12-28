@@ -8,7 +8,7 @@ GODOT_PROJECT := "nobodywho/godot/tests"
 # recipe taking it; a missed edge silently runs that subtree lenient.
 [arg("clean", long="require-clean", value="true")]
 check clean="false": _check-start (fmt clean) clippy (regen-python clean) (regen-flutter clean) (ruff clean) (regen-uniffi clean) flutter-analyze (testing-apps clean) godot-build
-    @n=$(find nobodywho/target/debug/build -path '*/llama-cpp-sys-2-*/output' -newer nobodywho/target/.check-start | wc -l); \
+    @n=$(find nobodywho/target/debug/build \( -path '*/llama-cpp-sys-2/*/run/stdout' -o -path '*/llama-cpp-sys-2-*/output' \) -newer nobodywho/target/.check-start | wc -l); \
     [ "$n" -le 1 ] || echo "⚠  llama.cpp was built $((n)) times; the cargo builds above no longer share one llama-cpp-sys-2 build."
 
 # Marks the start of `check`, so it can tell how many llama.cpp builds ran.
@@ -31,7 +31,7 @@ regen-python clean="false":
 
 [arg("clean", long="require-clean", value="true")]
 regen-flutter clean="false":
-    cd nobodywho/flutter/nobodywho && dart run tool/doctest.dart ../../../docs/docs-flutter --generate-only
+    cd nobodywho/flutter/nobodywho && dart tool/doctest.dart ../../../docs/docs-flutter --generate-only
     [ "{{clean}}" != true ] || git diff --exit-code nobodywho/flutter/nobodywho/test/doctest_generated_test.dart || (echo "Flutter doctests are out of date — commit them before pushing" && exit 1)
 
 [arg("clean", long="require-clean", value="true")]
@@ -94,8 +94,8 @@ godot-test: godot-build
 [arg("clean", long="require-clean", value="true")]
 regen-uniffi clean="false":
     cd nobodywho && cargo build -p nobodywho-uniffi --locked
-    cd nobodywho && target/debug/uniffi-bindgen generate --library target/debug/libnobodywho_uniffi.{{LIB_EXT}} --language swift --out-dir swift/generated
-    cd nobodywho && target/debug/uniffi-bindgen generate --library target/debug/libnobodywho_uniffi.{{LIB_EXT}} --language kotlin --out-dir kotlin/common/generated
+    cd nobodywho && target/debug/uniffi-bindgen generate --library target/debug/libnobodywho_uniffi.{{LIB_EXT}} --language swift --no-format --out-dir swift/generated
+    cd nobodywho && target/debug/uniffi-bindgen generate --library target/debug/libnobodywho_uniffi.{{LIB_EXT}} --language kotlin --no-format --out-dir kotlin/common/generated
     # npm's hidden lockfile mirrors the installed tree; if it predates
     # package-lock.json the install is missing or stale.
     cd nobodywho/js && { [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci; }
