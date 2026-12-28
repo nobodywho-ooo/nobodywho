@@ -10761,13 +10761,6 @@ rec {
             packageId = "yoke";
           }
         ];
-        buildDependencies = [
-          {
-            name = "bitflags";
-            packageId = "bitflags 2.13.2";
-            features = [ "std" ];
-          }
-        ];
         devDependencies = [
           {
             name = "futures";
