@@ -1792,6 +1792,8 @@ public protocol RustModelProtocol: AnyObject, Sendable {
     
     func maxCtx()  -> UInt32
     
+    func name()  -> String
+    
     func source()  -> String
     
 }
@@ -1851,6 +1853,14 @@ open class RustModel: RustModelProtocol, @unchecked Sendable {
 open func maxCtx() -> UInt32  {
     return try!  FfiConverterUInt32.lift(try! rustCall() {
     uniffi_nobodywho_uniffi_fn_method_rustmodel_max_ctx(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+open func name() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_nobodywho_uniffi_fn_method_rustmodel_name(
             self.uniffiCloneHandle(),$0
     )
 })
@@ -6153,6 +6163,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_nobodywho_uniffi_checksum_method_rustmodel_max_ctx() != 52004) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_nobodywho_uniffi_checksum_method_rustmodel_name() != 36729) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_nobodywho_uniffi_checksum_method_rustmodel_source() != 39358) {

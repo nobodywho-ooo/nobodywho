@@ -49,6 +49,12 @@ public class Model {
         inner.source()
     }
 
+    /// A name to show to users, e.g. `Qwen3 0.6B`. With `auto`, this names the model that was selected.
+    /// Not an identifier: different models, or quantizations of one, can share a name.
+    public var name: String {
+        inner.name()
+    }
+
     /// The maximum context size this model was trained with.
     /// Use this to avoid setting `contextSize` above what the model supports.
     public var maxCtx: UInt32 {

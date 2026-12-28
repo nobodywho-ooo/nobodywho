@@ -1204,6 +1204,12 @@ class Model:
         The maximum context size this model was trained with.
         """
     @property
+    def name(self, /) -> str:
+        """
+        A name to show to users, e.g. `Qwen3 0.6B`. With `auto`, this names the model that was selected.
+        Not an identifier: different models, or quantizations of one, can share a name.
+        """
+    @property
     def source(self, /) -> str:
         """
         The identifier used to load this model.

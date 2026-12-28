@@ -773,6 +773,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_nobodywho_uniffi_checksum_method_rustmodel_max_ctx(
     ): Int
+    external fun uniffi_nobodywho_uniffi_checksum_method_rustmodel_name(
+    ): Int
     external fun uniffi_nobodywho_uniffi_checksum_method_rustmodel_source(
     ): Int
     external fun uniffi_nobodywho_uniffi_checksum_method_rustspeechtotext_transcribe_file(
@@ -975,6 +977,8 @@ external fun uniffi_nobodywho_uniffi_fn_free_rustmodel(`handle`: Long,uniffi_out
 ): Unit
 external fun uniffi_nobodywho_uniffi_fn_method_rustmodel_max_ctx(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Int
+external fun uniffi_nobodywho_uniffi_fn_method_rustmodel_name(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_nobodywho_uniffi_fn_method_rustmodel_source(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_nobodywho_uniffi_fn_clone_rustspeechtotext(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1377,6 +1381,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_nobodywho_uniffi_checksum_method_rustmodel_max_ctx() != 52004) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_nobodywho_uniffi_checksum_method_rustmodel_name() != 36729) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_nobodywho_uniffi_checksum_method_rustmodel_source() != 39358) {
@@ -3884,6 +3891,8 @@ public interface RustModelInterface {
     
     fun `maxCtx`(): kotlin.UInt
     
+    fun `name`(): kotlin.String
+    
     fun `source`(): kotlin.String
     
     companion object
@@ -3990,6 +3999,19 @@ open class RustModel: Disposable, AutoCloseable, RustModelInterface
     callWithHandle {
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_nobodywho_uniffi_fn_method_rustmodel_max_ctx(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    override fun `name`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_nobodywho_uniffi_fn_method_rustmodel_name(
         it,
         _status)
 }

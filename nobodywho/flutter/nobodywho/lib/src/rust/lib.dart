@@ -257,6 +257,10 @@ abstract class Model implements RustOpaqueInterface {
   ///         bundle MTP layers (e.g. Qwen3.5), pass the model file itself; it is only loaded once.
   Future<int> maxCtx();
 
+  /// A name to show to users, e.g. `Qwen3 0.6B`. With `auto`, this names the model that was selected.
+  /// Not an identifier: different models, or quantizations of one, can share a name.
+  String get name;
+
   /// The identifier used to load this model.
   String get source;
 }

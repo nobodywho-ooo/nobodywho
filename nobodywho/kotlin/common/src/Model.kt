@@ -71,6 +71,10 @@ class Model internal constructor(
     /** The identifier used to load this model. */
     val source: String get() = inner.source()
 
+    /** A name to show to users, e.g. `Qwen3 0.6B`. With `auto`, this names the model that was selected.
+     *  Not an identifier: different models, or quantizations of one, can share a name. */
+    val name: String get() = inner.name()
+
     /** The maximum context size this model was trained with.
      *  Use this to avoid setting `contextSize` above what the model supports. */
     val maxCtx: UInt get() = inner.maxCtx()

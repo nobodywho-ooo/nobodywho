@@ -320,6 +320,13 @@ impl Model {
         self.model.source().to_string()
     }
 
+    /// A name to show to users, e.g. `Qwen3 0.6B`. With `auto`, this names the model that was selected.
+    /// Not an identifier: different models, or quantizations of one, can share a name.
+    #[flutter_rust_bridge::frb(sync, getter)]
+    pub fn name(&self) -> String {
+        self.model.name().to_string()
+    }
+
     #[flutter_rust_bridge::frb]
     pub fn load(
         model_path: &str,

@@ -17,6 +17,11 @@ def model():
     return nobodywho.Model(model_path)
 
 
+def test_model_name(model):
+    assert model.name
+    assert model.name != model.source
+
+
 @pytest.fixture
 def chat(model):
     return nobodywho.Chat(

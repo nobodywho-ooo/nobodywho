@@ -405,6 +405,10 @@ impl RustModel {
         self.inner.source().to_string()
     }
 
+    pub fn name(&self) -> String {
+        self.inner.name().to_string()
+    }
+
     pub fn max_ctx(&self) -> u32 {
         self.inner.max_ctx()
     }

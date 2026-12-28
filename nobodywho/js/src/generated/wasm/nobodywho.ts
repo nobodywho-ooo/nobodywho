@@ -4478,6 +4478,7 @@ const FfiConverterTypeRustEncoder = new FfiConverterObject(
 
 export interface RustModelLike {
   maxCtx(): number;
+  name(): string;
   source(): string;
 }
 /**
@@ -4509,6 +4510,23 @@ export class RustModel extends UniffiAbstractObject implements RustModelLike {
         /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
       ),
     );
+  }
+
+  name(): string {
+    const __rb: Uint8Array = uniffiCaller.rustCall(
+      /*caller:*/ (callStatus) => {
+        return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustmodel_name(
+          uniffiTypeRustModelObjectFactory.clonePointer(this),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+      return FfiConverterString.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
   }
 
   source(): string {
@@ -6957,6 +6975,14 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_nobodywho_uniffi_checksum_method_rustmodel_max_ctx",
+    );
+  }
+  if (
+    nativeModule().uniffi_nobodywho_uniffi_checksum_method_rustmodel_name() !==
+    36729
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_nobodywho_uniffi_checksum_method_rustmodel_name",
     );
   }
   if (
