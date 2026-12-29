@@ -27,16 +27,27 @@ pub(crate) struct SystemMemory {
     pub vram: Option<Memory>,
 }
 
+/// Android and Apple's mobile systems kill an app that uses more than the free RAM.
+const KILLS_OVER_FREE_RAM: bool = cfg!(any(
+    target_os = "android",
+    all(target_vendor = "apple", not(target_os = "macos"))
+));
+
 impl SystemMemory {
     /// Free memory for model weights, which llama.cpp can split across RAM and VRAM.
     pub(crate) fn free(self) -> u64 {
         self.ram.free + self.vram.map_or(0, |vram| vram.free)
     }
 
-    /// Free memory, leaving a quarter of the total for the OS and other apps.
+    /// Three quarters of the RAM, whatever other apps use now, so `"auto"` keeps picking the same
+    /// model, plus the free VRAM. On phones, no more than the free RAM.
     pub(crate) fn usable(self) -> u64 {
-        let total = self.ram.total + self.vram.map_or(0, |vram| vram.total);
-        self.free().min(total * 3 / 4)
+        let ram_limit = if KILLS_OVER_FREE_RAM {
+            self.ram.free
+        } else {
+            u64::MAX
+        };
+        (self.ram.total * 3 / 4).min(ram_limit) + self.vram.map_or(0, |vram| vram.free)
     }
 
     /// The largest context that fits, with what `n_ctx` needs in the tightest pool and its
@@ -536,7 +547,7 @@ mod tests {
     }
 
     #[test]
-    fn uses_constrained_available_host_memory() {
+    fn other_apps_change_the_usable_memory_only_on_phones() {
         let memory = SystemMemory {
             ram: Memory {
                 free: 3 * GIB,
@@ -545,7 +556,8 @@ mod tests {
             vram: None,
         };
         assert_eq!(memory.free(), 3 * GIB);
-        assert_eq!(memory.usable(), 3 * GIB);
+        let expected = if KILLS_OVER_FREE_RAM { 3 } else { 12 };
+        assert_eq!(memory.usable(), expected * GIB);
     }
 
     #[test]
@@ -602,7 +614,7 @@ mod tests {
     fn adds_discrete_gpu_memory() {
         let memory = SystemMemory {
             ram: Memory {
-                free: 6 * GIB,
+                free: 7 * GIB,
                 total: 8 * GIB,
             },
             vram: Some(Memory {
@@ -610,7 +622,7 @@ mod tests {
                 total: 8 * GIB,
             }),
         };
-        assert_eq!(memory.free(), 13 * GIB);
-        assert_eq!(memory.usable(), 12 * GIB);
+        assert_eq!(memory.free(), 14 * GIB);
+        assert_eq!(memory.usable(), 13 * GIB);
     }
 }

@@ -7,7 +7,7 @@ sidebar_position: 1
 As you may have noticed in the [welcome guide](./index.md), every interaction with your LLM starts by instantiating a `Chat` object.
 In the following sections, we talk about which configuration options it has, and when to use them.
 
-You can pass `"auto"` as the model path to select a chat model based on available memory.
+You can pass `"auto"` as the model path to select a chat model based on the device's memory.
 
 ## Prompts and responses
 

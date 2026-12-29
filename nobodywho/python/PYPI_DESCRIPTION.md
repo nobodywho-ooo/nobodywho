@@ -56,7 +56,7 @@ response = chat.ask("Is water wet?").completed()
 print(response)  # Yes, indeed, water is wet!
 ```
 
-Your messages and the model's responses are remembered inside the `Chat` object, so follow-up questions keep their context. You can pass `"auto"` as the model path to pick a chat model based on available memory.
+Your messages and the model's responses are remembered inside the `Chat` object, so follow-up questions keep their context. You can pass `"auto"` as the model path to pick a chat model based on the device's memory.
 
 See the [Chat documentation](https://docs.nobodywho.ooo/python/chat/) for details.
 

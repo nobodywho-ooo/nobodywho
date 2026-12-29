@@ -24,7 +24,7 @@ on — and all of them accept the same set of formats.
   fetches `gemma-3-1b-it-Q8_0.gguf`. Both the `-GGUF` suffix and the quantization are required;
   without them the string is read as a local path. Unlike llama.cpp, NobodyWho fails with an
   error when the quantization isn't in the repo instead of taking the first file it finds.
-- **`"auto"`**: pick a chat model that fits the machine's available memory.
+- **`"auto"`**: pick a chat model that fits the machine's memory.
 
 ```gdscript
 var chat = await NobodyWhoChat.create("hf://NobodyWho/Qwen_Qwen3-0.6B-GGUF/Qwen_Qwen3-0.6B-Q4_K_M.gguf", {})

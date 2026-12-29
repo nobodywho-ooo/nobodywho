@@ -18,7 +18,7 @@ import NobodyWho
 let chat = try await Chat.fromPath(modelPath: "/path/to/model.gguf")
 ```
 
-The `modelPath` parameter accepts a local file path, a Hugging Face `hf://` URL, an `https://` URL, or `"auto"` to select a chat model based on available memory:
+The `modelPath` parameter accepts a local file path, a Hugging Face `hf://` URL, an `https://` URL, or `"auto"` to select a chat model based on the device's memory:
 
 ```swift
 // From a Hugging Face repository
