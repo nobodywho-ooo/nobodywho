@@ -9014,9 +9014,9 @@ rec {
         edition = "2021";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "https://github.com/utilityai/llama-cpp-rs.git";
-          rev = "6edb00fcd64aae49e81687e9f1b3e8634a403e38";
-          sha256 = "0lc4ra4bij4yk6xky7i0l45hfsvdpp7jnhkyldlva1qfn6iiv34h";
+          url = "https://github.com/jona605a/llama-cpp-rs.git";
+          rev = "90da2b26587d8ad18a40fc78c4915b426dec67f5";
+          sha256 = "067saw4pphlx8ilqx8d3g0s3d5vvp49zlypx6ab436pr82hmiqcm";
         };
         libName = "llama_cpp_2";
         dependencies = [
@@ -9087,9 +9087,9 @@ rec {
         links = "llama";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "https://github.com/utilityai/llama-cpp-rs.git";
-          rev = "6edb00fcd64aae49e81687e9f1b3e8634a403e38";
-          sha256 = "0lc4ra4bij4yk6xky7i0l45hfsvdpp7jnhkyldlva1qfn6iiv34h";
+          url = "https://github.com/jona605a/llama-cpp-rs.git";
+          rev = "90da2b26587d8ad18a40fc78c4915b426dec67f5";
+          sha256 = "067saw4pphlx8ilqx8d3g0s3d5vvp49zlypx6ab436pr82hmiqcm";
         };
         libName = "llama_cpp_sys_2";
         buildDependencies = [

@@ -26,7 +26,8 @@ default-members = [
 
 [workspace.dependencies]
 # Currently llama.cpp v1.1.1, update the docs too when updating this.
-llama-cpp-2 = { git = "https://github.com/utilityai/llama-cpp-rs.git", rev = "6edb00fcd64aae49e81687e9f1b3e8634a403e38", default-features = false }
+# TODO: go back to utilityai/llama-cpp-rs once https://github.com/utilityai/llama-cpp-rs/pull/1228 is merged.
+llama-cpp-2 = { git = "https://github.com/jona605a/llama-cpp-rs.git", rev = "90da2b26587d8ad18a40fc78c4915b426dec67f5", default-features = false }
 
 # Keeps build-dependency units identical across `cargo build` and `cargo check`
 # so llama-cpp-sys-2 is only built once.

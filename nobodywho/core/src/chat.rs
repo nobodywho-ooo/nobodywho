@@ -3005,6 +3005,33 @@ mod tests {
         Ok(())
     }
 
+    /// Every drafted token needs scores from the main context, so its output limit has to follow
+    /// `k_max`; llama.cpp aborts the process if it doesn't.
+    #[test]
+    fn test_mtp_long_drafts() -> Result<(), Box<dyn std::error::Error>> {
+        let Some(model) = test_utils::load_mtp_models() else {
+            return Ok(());
+        };
+        let config = ChatConfig {
+            n_ctx: 1024,
+            mtp: Some(MtpConfig {
+                k_max: 8,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let mut worker = Chat::new(model, config)?;
+
+        // Counting is easy to draft, so long drafts get accepted.
+        let resp = worker
+            .ask("Count from 1 to 30, separated by commas.".into())?
+            .response(&mut worker, None, true)?
+            .content;
+        assert!(resp.contains("28, 29, 30"), "{resp}");
+
+        Ok(())
+    }
+
     #[test]
     fn test_reset_chat() -> Result<(), Box<dyn std::error::Error>> {
         let model = test_utils::load_test_model();

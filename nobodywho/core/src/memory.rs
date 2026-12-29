@@ -2,7 +2,6 @@ use crate::errors::{MemoryDetectionError, MemoryError};
 use crate::host_memory;
 use crate::llm::LLAMA_BACKEND;
 use llama_cpp_2::context::params::{LlamaContextParams, LlamaContextType};
-use llama_cpp_2::model::LlamaModel;
 use llama_cpp_2::model::params::{FitExtraModel, LlamaModelParams};
 use std::path::Path;
 use std::pin::Pin;
@@ -211,21 +210,21 @@ pub(crate) fn gpu_has_room(bytes: u64) -> bool {
     discrete_gpus().all(|gpu| device_free(&gpu) >= bytes)
 }
 
+fn gguf_u32(ctx: &llama_cpp_2::gguf::GgufContext, key_suffix: &str) -> Option<u32> {
+    (0..ctx.n_kv())
+        .find(|&i| ctx.key_at(i).is_some_and(|k| k.ends_with(key_suffix)))
+        .map(|i| ctx.val_u32(i))
+}
+
 fn read_gguf_model_info(path: &Path) -> Option<GgufModelInfo> {
     let ctx = llama_cpp_2::gguf::GgufContext::from_file(path)?;
     let file_size = std::fs::metadata(path).ok()?.len();
-
-    let find_u32 = |suffix: &str| {
-        (0..ctx.n_kv())
-            .find(|&i| ctx.key_at(i).is_some_and(|k| k.ends_with(suffix)))
-            .map(|i| ctx.val_u32(i))
-    };
 
     // llama.cpp counts offloadable layers as block_count + 1. The extra layer
     // is the output/embedding layer. If we only offload block_count layers,
     // layer 0 stays on CPU and every token requires a CPU<->GPU round-trip,
     // which can degrade performance by 3-30x depending on model size.
-    let block_count = find_u32(".block_count")?;
+    let block_count = gguf_u32(&ctx, ".block_count")?;
     Some(GgufModelInfo {
         n_layers: block_count + 1,
         file_size,
@@ -253,35 +252,24 @@ const CONTEXT_MARGIN_BYTES: u64 = 192 * 1024 * 1024;
 /// VRAM a projection model needs besides its weights (230 MiB for Qwen3.8-27B's).
 const MMPROJ_COMPUTE_BYTES: usize = 256 * 1024 * 1024;
 
-/// GPU memory that MTP allocates once a chat starts, which llama.cpp's fit doesn't know about.
-/// Without room for it, a model that just fits loads fine and then fails on the first message.
+/// How many tokens of a batch a chat context needs scores for: the last one, plus every drafted
+/// token when checking a draft. llama.cpp reserves room for this many and aborts on more.
+pub(crate) fn chat_outputs_max(mtp: Option<&crate::chat::MtpConfig>) -> u32 {
+    mtp.map_or(1, |mtp| mtp.k_max.saturating_add(1))
+}
+
+/// GPU memory that MTP needs, but llama.cpp's fit doesn't count.
 // FIXME(jonathan): remove this once llama.cpp's fit counts this memory itself.
-fn uncounted_mtp_bytes(draft_path: &Path, bundled: bool, n_ubatch: u32) -> Option<usize> {
-    // Skips the weights, so this takes 0.1-0.2 s even for big models. Reading only the file's header
-    // would be faster still, but needs llama-cpp-rs to expose array lengths (`gguf_get_arr_n`).
-    let params = LlamaModelParams::default().with_vocab_only(true);
-    let draft = LlamaModel::load_from_file(&LLAMA_BACKEND, draft_path, &params)
-        .inspect_err(|e| warn!(error = %e, "Could not read the MTP draft's vocabulary size"))
-        .ok()?;
-    let f32_bytes = size_of::<f32>();
-    // The draft model scores every word in its vocabulary for each token in a batch. llama.cpp
-    // picks draft tokens on the GPU from a copy of those scores, which has one extra row.
-    let logits = draft.n_vocab() as usize * (n_ubatch as usize + 1) * f32_bytes;
-    Some(if bundled {
-        // The fit measures the draft layers in the model file, but not the copy above, nor the
-        // main model's internal output (`n_embd` numbers per token) that the draft layers read.
-        let arch = draft.meta_val_str("general.architecture").ok()?;
-        let n_embd = draft
-            .meta_val_str(&format!("{arch}.embedding_length"))
-            .ok()?;
-        let n_embd = n_embd.parse::<usize>().ok()?;
-        logits + n_embd * (FIT_N_CTX as usize + 1) * f32_bytes
+fn uncounted_mtp_bytes(draft_path: &Path, bundled: bool) -> Option<usize> {
+    if bundled {
+        // The draft layers read the main model's internal output, `n_embd` numbers per token.
+        let ctx = llama_cpp_2::gguf::GgufContext::from_file(draft_path)?;
+        let n_embd = gguf_u32(&ctx, ".embedding_length")? as usize;
+        Some(n_embd * (FIT_N_CTX as usize + 1) * size_of::<f32>())
     } else {
-        // The fit can't measure a draft model in its own file (Gemma 4), so count all of it:
-        // the file itself, the scores and their copy.
-        let weights = std::fs::metadata(draft_path).ok()?.len() as usize;
-        weights + 2 * logits
-    })
+        // The fit can't measure a draft model in its own file (Gemma 4), so count the whole file.
+        Some(std::fs::metadata(draft_path).ok()?.len() as usize)
+    }
 }
 
 /// Fit GPU offload with llama.cpp's dry run, which counts the context and moves MoE experts to RAM
@@ -314,16 +302,17 @@ pub(crate) fn fit_gpu_offload(
     // The projection and draft models load after this one: the mmproj onto the first GPU,
     // a separate draft model split across all of them.
     let draft_bytes = draft_path.map_or(0, |path| {
-        uncounted_mtp_bytes(path, mtp_bundled, n_ubatch).unwrap_or_else(|| {
-            if mtp_bundled {
-                0
-            } else {
-                file_size("MTP draft", path)
-            }
+        uncounted_mtp_bytes(path, mtp_bundled).unwrap_or_else(|| {
+            warn!(
+                ?path,
+                "Could not read the MTP draft's size; fitting without it"
+            );
+            0
         })
     });
     let mut margins = vec![FIT_MARGIN_BYTES + draft_bytes; llama_cpp_2::max_devices()];
     margins[0] += mmproj_path.map_or(0, |path| file_size("mmproj", path) + MMPROJ_COMPUTE_BYTES);
+    let mtp = draft_path.map(|_| crate::chat::MtpConfig::default());
     // Mirror the context a default Chat creates (see `InferenceEngine::new`). Chats keep only
     // the sliding window of SWA layers; llama.cpp ignores this for models without them.
     let mut cparams = LlamaContextParams::default()
@@ -331,7 +320,8 @@ pub(crate) fn fit_gpu_offload(
         .with_n_ctx(std::num::NonZero::new(FIT_N_CTX))
         .with_n_batch(FIT_N_CTX)
         .with_n_ubatch(n_ubatch)
-        .with_n_rs_seq(draft_path.map_or(0, |_| crate::chat::MtpConfig::default().k_max));
+        .with_n_rs_seq(mtp.as_ref().map_or(0, |mtp| mtp.k_max))
+        .with_n_outputs_max(chat_outputs_max(mtp.as_ref()));
     // Bundled MTP layers draft in a context of their own (see `InferenceEngine::new`).
     let mut draft_params = LlamaModelParams::default().with_load_mtp(true);
     let mut draft_cparams = LlamaContextParams::default()
@@ -339,7 +329,8 @@ pub(crate) fn fit_gpu_offload(
         .with_n_batch(FIT_N_CTX)
         .with_n_ubatch(n_ubatch)
         .with_context_type(LlamaContextType::Mtp)
-        .with_n_rs_seq(0);
+        .with_n_rs_seq(0)
+        .with_n_outputs_max(1);
     let extra = mtp_bundled.then(|| FitExtraModel {
         model_path: &path,
         params: &mut draft_params,
@@ -519,17 +510,17 @@ pub(crate) fn plan_context(
     // An MTP draft context has a compute buffer of its own. Bundled MTP layers (Qwen3.5) also
     // keep a KV cache of their own, while a separate draft (Gemma 4) shares the target's.
     // Bundled layers also read the main model's internal output: `n_embd` f32s per context token.
-    let (draft_vocab, draft_kv_layers, draft_input_per_token) =
+    let (draft_embd, draft_kv_layers, draft_input_per_token) =
         match model.draft_model.as_ref().filter(|_| mtp) {
             None => (0, 0, 0),
             Some(crate::llm::DraftModel::Bundled) => (
-                lm.n_vocab(),
+                lm.n_embd(),
                 arch_u32("nextn_predict_layers").unwrap_or(1),
                 lm.n_embd() as u64 * 4,
             ),
-            Some(crate::llm::DraftModel::Separate(draft)) => (draft.n_vocab(), 0, 0),
+            Some(crate::llm::DraftModel::Separate(draft)) => (draft.n_embd(), 0, 0),
         };
-    let n_contexts = if draft_vocab > 0 { 2.0 } else { 1.0 };
+    let n_contexts = if draft_embd > 0 { 2.0 } else { 1.0 };
 
     // The KV estimate above does not model sliding-window layers or MLA (read with "kv_lora_rank").
     // FIXME(jonathan): use llama.cpp's dry run (`common_fit_measure`) instead of these estimates
@@ -539,15 +530,18 @@ pub(crate) fn plan_context(
         && let Ok(memory) =
             detect_memory(true).inspect_err(|e| warn!("Could not read available memory: {e}"))
     {
-        // Each context's compute buffer is mostly f32 logits and an f16 attention mask; the
-        // rest stays under a quarter more. A draft holds its logits twice, as picking its tokens
-        // copies them, and its one-layer graph adds 5% (measured on Qwen3.8-27B). The MTP layers
-        // come last, next to the output layer.
+        // Each compute buffer holds an f16 attention mask and the layers' intermediate results:
+        // about 16 f32s per embedding dimension and microbatch token (13 to 19 on seven models).
+        // Half a layer covers what llama.cpp copies to the GPU from layers kept in RAM.
+        // The MTP layers come last, next to the output layer.
+        let layer_bytes = lm.size() as f64 / n_layer.max(1) as f64;
         let margin = memory.vram.as_ref().map_or(0, |_| CONTEXT_MARGIN_BYTES);
         let output_layer_bytes = (
             margin as f64
-                + (lm.n_vocab() as f64 * 1.25 + draft_vocab as f64 * 2.05) * n_ubatch as f64 * 4.0,
+                + (lm.n_embd() + draft_embd) as f64 * 16.0 * 4.0 * n_ubatch as f64
+                + layer_bytes / 2.0,
             n_contexts * n_ubatch as f64 * 2.0 * 1.25
+                + kv_per_layer as f64 / 2.0
                 + (draft_kv_layers as u64 * kv_per_layer + draft_input_per_token) as f64,
         );
         let (max_n_ctx, needed, free) = memory.fit_context(
