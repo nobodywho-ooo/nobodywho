@@ -312,7 +312,12 @@ impl<'a> InferenceEngine<'a> {
             .with_kv_unified(n_seq_max > 1)
             // Lets recurrent models roll back rejected MTP drafts; llama.cpp ignores it for
             // architectures that can't.
-            .with_n_rs_seq(mtp.as_ref().map_or(0, |mtp| mtp.k_max));
+            .with_n_rs_seq(mtp.as_ref().map_or(0, |mtp| mtp.k_max))
+            .with_n_outputs_max(if use_embeddings {
+                0 // every token is an output
+            } else {
+                memory::chat_outputs_max(mtp.as_ref())
+            });
 
         let ctx = model
             .language_model
@@ -336,7 +341,8 @@ impl<'a> InferenceEngine<'a> {
                         .with_n_threads(n_threads)
                         .with_n_threads_batch(n_threads)
                         .with_context_type(LlamaContextType::Mtp)
-                        .with_n_rs_seq(0);
+                        .with_n_rs_seq(0)
+                        .with_n_outputs_max(1); // drafts one token at a time
                     let draft_ctx = draft_model.new_context_with_ctx_other(
                         &llm::LLAMA_BACKEND,
                         draft_params,
