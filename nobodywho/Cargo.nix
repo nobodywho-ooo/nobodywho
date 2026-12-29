@@ -18028,9 +18028,9 @@ rec {
       };
       "uniffi-runtime-wasm" = rec {
         crateName = "uniffi-runtime-wasm";
-        version = "0.31.0-6";
+        version = "0.31.0-8";
         edition = "2021";
-        sha256 = "0472bkw411ygpgr28nm0yrdx5b1h3hpq2idrjcss090ir5m99f19";
+        sha256 = "1n32zsf7i3ymkp99r7cpsx38sc7vq8bi7q9rfszhk0z912brwimy";
         libName = "uniffi_runtime_wasm";type = [ "rlib" ];
         features = {
         };

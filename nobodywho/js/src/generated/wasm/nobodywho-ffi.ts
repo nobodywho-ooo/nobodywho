@@ -3,10 +3,10 @@
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
-// Only `/core`, which is environment-neutral. Opening the `.wasm` is the
-// generated `index.ts`'s job, so this module
-// bundles for node, browsers and React Native alike.
-import { FfiType, type ModuleDefinitions } from "@ubjs/wasm/core";
+// The vocabulary only. The player is opened by the generated `index.ts`, or
+// sits behind a port, so this module bundles for node, browsers and React
+// Native alike, and a page behind a port bundles no wasm player.
+import { FfiType, type ModuleDefinitions } from "@ubjs/core";
 
 import {
   type StructuralEquality as UniffiStructuralEquality,
@@ -25,294 +25,6 @@ const DEFINITIONS = {
     rustbuffer_from_bytes: "ffi_nobodywho_uniffi_rustbuffer_from_bytes",
   },
   functions: {
-    ffi_nobodywho_uniffi_rust_future_poll_u8: {
-      args: [
-        FfiType.Handle,
-        FfiType.Callback("RustFutureContinuationCallback"),
-        FfiType.Handle,
-      ],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_cancel_u8: {
-      args: [FfiType.Handle],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_complete_u8: {
-      args: [FfiType.Handle],
-      ret: FfiType.UInt8,
-      hasRustCallStatus: true,
-    },
-    ffi_nobodywho_uniffi_rust_future_free_u8: {
-      args: [FfiType.Handle],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_poll_i8: {
-      args: [
-        FfiType.Handle,
-        FfiType.Callback("RustFutureContinuationCallback"),
-        FfiType.Handle,
-      ],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_cancel_i8: {
-      args: [FfiType.Handle],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_complete_i8: {
-      args: [FfiType.Handle],
-      ret: FfiType.Int8,
-      hasRustCallStatus: true,
-    },
-    ffi_nobodywho_uniffi_rust_future_free_i8: {
-      args: [FfiType.Handle],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_poll_u16: {
-      args: [
-        FfiType.Handle,
-        FfiType.Callback("RustFutureContinuationCallback"),
-        FfiType.Handle,
-      ],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_cancel_u16: {
-      args: [FfiType.Handle],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_complete_u16: {
-      args: [FfiType.Handle],
-      ret: FfiType.UInt16,
-      hasRustCallStatus: true,
-    },
-    ffi_nobodywho_uniffi_rust_future_free_u16: {
-      args: [FfiType.Handle],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_poll_i16: {
-      args: [
-        FfiType.Handle,
-        FfiType.Callback("RustFutureContinuationCallback"),
-        FfiType.Handle,
-      ],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_cancel_i16: {
-      args: [FfiType.Handle],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_complete_i16: {
-      args: [FfiType.Handle],
-      ret: FfiType.Int16,
-      hasRustCallStatus: true,
-    },
-    ffi_nobodywho_uniffi_rust_future_free_i16: {
-      args: [FfiType.Handle],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_poll_u32: {
-      args: [
-        FfiType.Handle,
-        FfiType.Callback("RustFutureContinuationCallback"),
-        FfiType.Handle,
-      ],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_cancel_u32: {
-      args: [FfiType.Handle],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_complete_u32: {
-      args: [FfiType.Handle],
-      ret: FfiType.UInt32,
-      hasRustCallStatus: true,
-    },
-    ffi_nobodywho_uniffi_rust_future_free_u32: {
-      args: [FfiType.Handle],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_poll_i32: {
-      args: [
-        FfiType.Handle,
-        FfiType.Callback("RustFutureContinuationCallback"),
-        FfiType.Handle,
-      ],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_cancel_i32: {
-      args: [FfiType.Handle],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_complete_i32: {
-      args: [FfiType.Handle],
-      ret: FfiType.Int32,
-      hasRustCallStatus: true,
-    },
-    ffi_nobodywho_uniffi_rust_future_free_i32: {
-      args: [FfiType.Handle],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_poll_u64: {
-      args: [
-        FfiType.Handle,
-        FfiType.Callback("RustFutureContinuationCallback"),
-        FfiType.Handle,
-      ],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_cancel_u64: {
-      args: [FfiType.Handle],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_complete_u64: {
-      args: [FfiType.Handle],
-      ret: FfiType.Handle,
-      hasRustCallStatus: true,
-    },
-    ffi_nobodywho_uniffi_rust_future_free_u64: {
-      args: [FfiType.Handle],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_poll_i64: {
-      args: [
-        FfiType.Handle,
-        FfiType.Callback("RustFutureContinuationCallback"),
-        FfiType.Handle,
-      ],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_cancel_i64: {
-      args: [FfiType.Handle],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_complete_i64: {
-      args: [FfiType.Handle],
-      ret: FfiType.Int64,
-      hasRustCallStatus: true,
-    },
-    ffi_nobodywho_uniffi_rust_future_free_i64: {
-      args: [FfiType.Handle],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_poll_f32: {
-      args: [
-        FfiType.Handle,
-        FfiType.Callback("RustFutureContinuationCallback"),
-        FfiType.Handle,
-      ],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_cancel_f32: {
-      args: [FfiType.Handle],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_complete_f32: {
-      args: [FfiType.Handle],
-      ret: FfiType.Float32,
-      hasRustCallStatus: true,
-    },
-    ffi_nobodywho_uniffi_rust_future_free_f32: {
-      args: [FfiType.Handle],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_poll_f64: {
-      args: [
-        FfiType.Handle,
-        FfiType.Callback("RustFutureContinuationCallback"),
-        FfiType.Handle,
-      ],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_cancel_f64: {
-      args: [FfiType.Handle],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_complete_f64: {
-      args: [FfiType.Handle],
-      ret: FfiType.Float64,
-      hasRustCallStatus: true,
-    },
-    ffi_nobodywho_uniffi_rust_future_free_f64: {
-      args: [FfiType.Handle],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_poll_rust_buffer: {
-      args: [
-        FfiType.Handle,
-        FfiType.Callback("RustFutureContinuationCallback"),
-        FfiType.Handle,
-      ],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer: {
-      args: [FfiType.Handle],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_complete_rust_buffer: {
-      args: [FfiType.Handle],
-      ret: FfiType.RustBuffer,
-      hasRustCallStatus: true,
-    },
-    ffi_nobodywho_uniffi_rust_future_free_rust_buffer: {
-      args: [FfiType.Handle],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_poll_void: {
-      args: [
-        FfiType.Handle,
-        FfiType.Callback("RustFutureContinuationCallback"),
-        FfiType.Handle,
-      ],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_cancel_void: {
-      args: [FfiType.Handle],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
-    ffi_nobodywho_uniffi_rust_future_complete_void: {
-      args: [FfiType.Handle],
-      ret: FfiType.Void,
-      hasRustCallStatus: true,
-    },
-    ffi_nobodywho_uniffi_rust_future_free_void: {
-      args: [FfiType.Handle],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
     uniffi_nobodywho_uniffi_fn_clone_rustchat: {
       args: [FfiType.Handle],
       ret: FfiType.Handle,
@@ -473,6 +185,13 @@ const DEFINITIONS = {
       args: [FfiType.RustBuffer, FfiType.RustBuffer, FfiType.RustBuffer],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_rust_buffer",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_rust_buffer",
+        free: "ffi_nobodywho_uniffi_rust_future_free_rust_buffer",
+        ret: FfiType.RustBuffer,
+      },
     },
     uniffi_nobodywho_uniffi_fn_func_get_cached_models: {
       args: [],
@@ -489,11 +208,25 @@ const DEFINITIONS = {
       ],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_u64",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_u64",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_u64",
+        free: "ffi_nobodywho_uniffi_rust_future_free_u64",
+        ret: FfiType.Handle,
+      },
     },
     uniffi_nobodywho_uniffi_fn_func_load_speech_to_text: {
       args: [FfiType.RustBuffer, FfiType.RustBuffer, FfiType.RustBuffer],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_u64",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_u64",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_u64",
+        free: "ffi_nobodywho_uniffi_rust_future_free_u64",
+        ret: FfiType.Handle,
+      },
     },
     uniffi_nobodywho_uniffi_fn_func_load_voice_activity_detection: {
       args: [
@@ -507,6 +240,13 @@ const DEFINITIONS = {
       ],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_u64",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_u64",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_u64",
+        free: "ffi_nobodywho_uniffi_rust_future_free_u64",
+        ret: FfiType.Handle,
+      },
     },
     uniffi_nobodywho_uniffi_fn_func_sampler_preset_constrain_with_grammar: {
       args: [FfiType.RustBuffer],
@@ -577,91 +317,217 @@ const DEFINITIONS = {
       args: [FfiType.Handle, FfiType.RustBuffer],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_u64",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_u64",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_u64",
+        free: "ffi_nobodywho_uniffi_rust_future_free_u64",
+        ret: FfiType.Handle,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rustchat_ask_with_json_prompt: {
       args: [FfiType.Handle, FfiType.RustBuffer],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_u64",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_u64",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_u64",
+        free: "ffi_nobodywho_uniffi_rust_future_free_u64",
+        ret: FfiType.Handle,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rustchat_ask_with_prompt: {
       args: [FfiType.Handle, FfiType.RustBuffer],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_u64",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_u64",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_u64",
+        free: "ffi_nobodywho_uniffi_rust_future_free_u64",
+        ret: FfiType.Handle,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rustchat_complete: {
       args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_u64",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_u64",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_u64",
+        free: "ffi_nobodywho_uniffi_rust_future_free_u64",
+        ret: FfiType.Handle,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rustchat_get_chat_history: {
       args: [FfiType.Handle],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_rust_buffer",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_rust_buffer",
+        free: "ffi_nobodywho_uniffi_rust_future_free_rust_buffer",
+        ret: FfiType.RustBuffer,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rustchat_get_sampler_config_json: {
       args: [FfiType.Handle],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_rust_buffer",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_rust_buffer",
+        free: "ffi_nobodywho_uniffi_rust_future_free_rust_buffer",
+        ret: FfiType.RustBuffer,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rustchat_get_stats: {
       args: [FfiType.Handle],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_rust_buffer",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_rust_buffer",
+        free: "ffi_nobodywho_uniffi_rust_future_free_rust_buffer",
+        ret: FfiType.RustBuffer,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rustchat_get_system_prompt: {
       args: [FfiType.Handle],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_rust_buffer",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_rust_buffer",
+        free: "ffi_nobodywho_uniffi_rust_future_free_rust_buffer",
+        ret: FfiType.RustBuffer,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rustchat_get_template_variables: {
       args: [FfiType.Handle],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_rust_buffer",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_rust_buffer",
+        free: "ffi_nobodywho_uniffi_rust_future_free_rust_buffer",
+        ret: FfiType.RustBuffer,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rustchat_mtp_acceptance_rate: {
       args: [FfiType.Handle],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_rust_buffer",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_rust_buffer",
+        free: "ffi_nobodywho_uniffi_rust_future_free_rust_buffer",
+        ret: FfiType.RustBuffer,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rustchat_reset_context: {
       args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_void",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_void",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_void",
+        free: "ffi_nobodywho_uniffi_rust_future_free_void",
+        ret: FfiType.Void,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rustchat_reset_history: {
       args: [FfiType.Handle],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_void",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_void",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_void",
+        free: "ffi_nobodywho_uniffi_rust_future_free_void",
+        ret: FfiType.Void,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rustchat_set_chat_history: {
       args: [FfiType.Handle, FfiType.RustBuffer],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_void",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_void",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_void",
+        free: "ffi_nobodywho_uniffi_rust_future_free_void",
+        ret: FfiType.Void,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rustchat_set_context_shift: {
       args: [FfiType.Handle, FfiType.RustBuffer],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_void",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_void",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_void",
+        free: "ffi_nobodywho_uniffi_rust_future_free_void",
+        ret: FfiType.Void,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rustchat_set_sampler_config: {
       args: [FfiType.Handle, FfiType.Handle],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_void",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_void",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_void",
+        free: "ffi_nobodywho_uniffi_rust_future_free_void",
+        ret: FfiType.Void,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rustchat_set_system_prompt: {
       args: [FfiType.Handle, FfiType.RustBuffer],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_void",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_void",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_void",
+        free: "ffi_nobodywho_uniffi_rust_future_free_void",
+        ret: FfiType.Void,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rustchat_set_template_variable: {
       args: [FfiType.Handle, FfiType.RustBuffer, FfiType.Int8],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_void",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_void",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_void",
+        free: "ffi_nobodywho_uniffi_rust_future_free_void",
+        ret: FfiType.Void,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rustchat_set_tools: {
       args: [FfiType.Handle, FfiType.RustBuffer],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_void",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_void",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_void",
+        free: "ffi_nobodywho_uniffi_rust_future_free_void",
+        ret: FfiType.Void,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rustchat_stop_generation: {
       args: [FfiType.Handle],
@@ -672,26 +538,61 @@ const DEFINITIONS = {
       args: [FfiType.Handle, FfiType.RustBuffer],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_rust_buffer",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_rust_buffer",
+        free: "ffi_nobodywho_uniffi_rust_future_free_rust_buffer",
+        ret: FfiType.RustBuffer,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rustchat_tokenize_with_prompt: {
       args: [FfiType.Handle, FfiType.RustBuffer],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_rust_buffer",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_rust_buffer",
+        free: "ffi_nobodywho_uniffi_rust_future_free_rust_buffer",
+        ret: FfiType.RustBuffer,
+      },
     },
     uniffi_nobodywho_uniffi_fn_constructor_rustcrossencoder_create: {
       args: [FfiType.Handle, FfiType.RustBuffer],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_u64",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_u64",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_u64",
+        free: "ffi_nobodywho_uniffi_rust_future_free_u64",
+        ret: FfiType.Handle,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rustcrossencoder_rank: {
       args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_rust_buffer",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_rust_buffer",
+        free: "ffi_nobodywho_uniffi_rust_future_free_rust_buffer",
+        ret: FfiType.RustBuffer,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rustcrossencoder_rank_and_sort_json: {
       args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_rust_buffer",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_rust_buffer",
+        free: "ffi_nobodywho_uniffi_rust_future_free_rust_buffer",
+        ret: FfiType.RustBuffer,
+      },
     },
     uniffi_nobodywho_uniffi_fn_constructor_rustdecision_new: {
       args: [FfiType.Handle, FfiType.RustBuffer],
@@ -702,21 +603,49 @@ const DEFINITIONS = {
       args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_rust_buffer",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_rust_buffer",
+        free: "ffi_nobodywho_uniffi_rust_future_free_rust_buffer",
+        ret: FfiType.RustBuffer,
+      },
     },
     uniffi_nobodywho_uniffi_fn_constructor_rustencoder_create: {
       args: [FfiType.Handle, FfiType.RustBuffer],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_u64",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_u64",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_u64",
+        free: "ffi_nobodywho_uniffi_rust_future_free_u64",
+        ret: FfiType.Handle,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rustencoder_encode: {
       args: [FfiType.Handle, FfiType.RustBuffer],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_rust_buffer",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_rust_buffer",
+        free: "ffi_nobodywho_uniffi_rust_future_free_rust_buffer",
+        ret: FfiType.RustBuffer,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rustencoder_encode_batch: {
       args: [FfiType.Handle, FfiType.RustBuffer],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_rust_buffer",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_rust_buffer",
+        free: "ffi_nobodywho_uniffi_rust_future_free_rust_buffer",
+        ret: FfiType.RustBuffer,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rustmodel_max_ctx: {
       args: [FfiType.Handle],
@@ -747,16 +676,37 @@ const DEFINITIONS = {
       args: [FfiType.Handle],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_rust_buffer",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_rust_buffer",
+        free: "ffi_nobodywho_uniffi_rust_future_free_rust_buffer",
+        ret: FfiType.RustBuffer,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rustspeechtotextstream_next_token: {
       args: [FfiType.Handle],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_rust_buffer",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_rust_buffer",
+        free: "ffi_nobodywho_uniffi_rust_future_free_rust_buffer",
+        ret: FfiType.RustBuffer,
+      },
     },
     uniffi_nobodywho_uniffi_fn_constructor_rusttexttospeech_load: {
       args: [FfiType.RustBuffer],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_u64",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_u64",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_u64",
+        free: "ffi_nobodywho_uniffi_rust_future_free_u64",
+        ret: FfiType.Handle,
+      },
     },
     uniffi_nobodywho_uniffi_fn_constructor_rusttexttospeech_new: {
       args: [FfiType.RustBuffer],
@@ -772,16 +722,37 @@ const DEFINITIONS = {
       args: [FfiType.Handle, FfiType.RustBuffer],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_rust_buffer",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_rust_buffer",
+        free: "ffi_nobodywho_uniffi_rust_future_free_rust_buffer",
+        ret: FfiType.RustBuffer,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rusttokenstream_completed: {
       args: [FfiType.Handle],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_rust_buffer",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_rust_buffer",
+        free: "ffi_nobodywho_uniffi_rust_future_free_rust_buffer",
+        ret: FfiType.RustBuffer,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rusttokenstream_next_token: {
       args: [FfiType.Handle],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_rust_buffer",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_rust_buffer",
+        free: "ffi_nobodywho_uniffi_rust_future_free_rust_buffer",
+        ret: FfiType.RustBuffer,
+      },
     },
     uniffi_nobodywho_uniffi_fn_constructor_rusttool_new: {
       args: [
@@ -807,6 +778,13 @@ const DEFINITIONS = {
       args: [FfiType.Handle],
       ret: FfiType.Handle,
       hasRustCallStatus: false,
+      async: {
+        poll: "ffi_nobodywho_uniffi_rust_future_poll_rust_buffer",
+        cancel: "ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer",
+        complete: "ffi_nobodywho_uniffi_rust_future_complete_rust_buffer",
+        free: "ffi_nobodywho_uniffi_rust_future_free_rust_buffer",
+        ret: FfiType.RustBuffer,
+      },
     },
     uniffi_nobodywho_uniffi_fn_method_rusttool_resolve_pending_call: {
       args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer],
@@ -1441,11 +1419,6 @@ const DEFINITIONS = {
     },
   },
   callbacks: {
-    RustFutureContinuationCallback: {
-      args: [FfiType.Handle, FfiType.Int8],
-      ret: FfiType.Void,
-      hasRustCallStatus: false,
-    },
     ForeignFutureDroppedCallback: {
       args: [FfiType.Handle],
       ret: FfiType.Void,
@@ -1533,138 +1506,6 @@ const DEFINITIONS = {
 } satisfies ModuleDefinitions;
 
 interface NativeModuleInterface {
-  ffi_nobodywho_uniffi_rust_future_poll_u8(
-    handle: bigint,
-    callback: UniffiRustFutureContinuationCallback,
-    callbackData: bigint,
-  ): void;
-  ffi_nobodywho_uniffi_rust_future_cancel_u8(handle: bigint): void;
-  ffi_nobodywho_uniffi_rust_future_complete_u8(
-    handle: bigint,
-    uniffi_out_err: UniffiRustCallStatus,
-  ): number;
-  ffi_nobodywho_uniffi_rust_future_free_u8(handle: bigint): void;
-  ffi_nobodywho_uniffi_rust_future_poll_i8(
-    handle: bigint,
-    callback: UniffiRustFutureContinuationCallback,
-    callbackData: bigint,
-  ): void;
-  ffi_nobodywho_uniffi_rust_future_cancel_i8(handle: bigint): void;
-  ffi_nobodywho_uniffi_rust_future_complete_i8(
-    handle: bigint,
-    uniffi_out_err: UniffiRustCallStatus,
-  ): number;
-  ffi_nobodywho_uniffi_rust_future_free_i8(handle: bigint): void;
-  ffi_nobodywho_uniffi_rust_future_poll_u16(
-    handle: bigint,
-    callback: UniffiRustFutureContinuationCallback,
-    callbackData: bigint,
-  ): void;
-  ffi_nobodywho_uniffi_rust_future_cancel_u16(handle: bigint): void;
-  ffi_nobodywho_uniffi_rust_future_complete_u16(
-    handle: bigint,
-    uniffi_out_err: UniffiRustCallStatus,
-  ): number;
-  ffi_nobodywho_uniffi_rust_future_free_u16(handle: bigint): void;
-  ffi_nobodywho_uniffi_rust_future_poll_i16(
-    handle: bigint,
-    callback: UniffiRustFutureContinuationCallback,
-    callbackData: bigint,
-  ): void;
-  ffi_nobodywho_uniffi_rust_future_cancel_i16(handle: bigint): void;
-  ffi_nobodywho_uniffi_rust_future_complete_i16(
-    handle: bigint,
-    uniffi_out_err: UniffiRustCallStatus,
-  ): number;
-  ffi_nobodywho_uniffi_rust_future_free_i16(handle: bigint): void;
-  ffi_nobodywho_uniffi_rust_future_poll_u32(
-    handle: bigint,
-    callback: UniffiRustFutureContinuationCallback,
-    callbackData: bigint,
-  ): void;
-  ffi_nobodywho_uniffi_rust_future_cancel_u32(handle: bigint): void;
-  ffi_nobodywho_uniffi_rust_future_complete_u32(
-    handle: bigint,
-    uniffi_out_err: UniffiRustCallStatus,
-  ): number;
-  ffi_nobodywho_uniffi_rust_future_free_u32(handle: bigint): void;
-  ffi_nobodywho_uniffi_rust_future_poll_i32(
-    handle: bigint,
-    callback: UniffiRustFutureContinuationCallback,
-    callbackData: bigint,
-  ): void;
-  ffi_nobodywho_uniffi_rust_future_cancel_i32(handle: bigint): void;
-  ffi_nobodywho_uniffi_rust_future_complete_i32(
-    handle: bigint,
-    uniffi_out_err: UniffiRustCallStatus,
-  ): number;
-  ffi_nobodywho_uniffi_rust_future_free_i32(handle: bigint): void;
-  ffi_nobodywho_uniffi_rust_future_poll_u64(
-    handle: bigint,
-    callback: UniffiRustFutureContinuationCallback,
-    callbackData: bigint,
-  ): void;
-  ffi_nobodywho_uniffi_rust_future_cancel_u64(handle: bigint): void;
-  ffi_nobodywho_uniffi_rust_future_complete_u64(
-    handle: bigint,
-    uniffi_out_err: UniffiRustCallStatus,
-  ): bigint;
-  ffi_nobodywho_uniffi_rust_future_free_u64(handle: bigint): void;
-  ffi_nobodywho_uniffi_rust_future_poll_i64(
-    handle: bigint,
-    callback: UniffiRustFutureContinuationCallback,
-    callbackData: bigint,
-  ): void;
-  ffi_nobodywho_uniffi_rust_future_cancel_i64(handle: bigint): void;
-  ffi_nobodywho_uniffi_rust_future_complete_i64(
-    handle: bigint,
-    uniffi_out_err: UniffiRustCallStatus,
-  ): bigint;
-  ffi_nobodywho_uniffi_rust_future_free_i64(handle: bigint): void;
-  ffi_nobodywho_uniffi_rust_future_poll_f32(
-    handle: bigint,
-    callback: UniffiRustFutureContinuationCallback,
-    callbackData: bigint,
-  ): void;
-  ffi_nobodywho_uniffi_rust_future_cancel_f32(handle: bigint): void;
-  ffi_nobodywho_uniffi_rust_future_complete_f32(
-    handle: bigint,
-    uniffi_out_err: UniffiRustCallStatus,
-  ): number;
-  ffi_nobodywho_uniffi_rust_future_free_f32(handle: bigint): void;
-  ffi_nobodywho_uniffi_rust_future_poll_f64(
-    handle: bigint,
-    callback: UniffiRustFutureContinuationCallback,
-    callbackData: bigint,
-  ): void;
-  ffi_nobodywho_uniffi_rust_future_cancel_f64(handle: bigint): void;
-  ffi_nobodywho_uniffi_rust_future_complete_f64(
-    handle: bigint,
-    uniffi_out_err: UniffiRustCallStatus,
-  ): number;
-  ffi_nobodywho_uniffi_rust_future_free_f64(handle: bigint): void;
-  ffi_nobodywho_uniffi_rust_future_poll_rust_buffer(
-    handle: bigint,
-    callback: UniffiRustFutureContinuationCallback,
-    callbackData: bigint,
-  ): void;
-  ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer(handle: bigint): void;
-  ffi_nobodywho_uniffi_rust_future_complete_rust_buffer(
-    handle: bigint,
-    uniffi_out_err: UniffiRustCallStatus,
-  ): Uint8Array;
-  ffi_nobodywho_uniffi_rust_future_free_rust_buffer(handle: bigint): void;
-  ffi_nobodywho_uniffi_rust_future_poll_void(
-    handle: bigint,
-    callback: UniffiRustFutureContinuationCallback,
-    callbackData: bigint,
-  ): void;
-  ffi_nobodywho_uniffi_rust_future_cancel_void(handle: bigint): void;
-  ffi_nobodywho_uniffi_rust_future_complete_void(
-    handle: bigint,
-    uniffi_out_err: UniffiRustCallStatus,
-  ): void;
-  ffi_nobodywho_uniffi_rust_future_free_void(handle: bigint): void;
   uniffi_nobodywho_uniffi_fn_clone_rustchat(
     ptr: bigint,
     uniffi_out_err: UniffiRustCallStatus,
@@ -1784,7 +1625,9 @@ interface NativeModuleInterface {
     modelPath: Uint8Array,
     headers: Uint8Array,
     onDownloadProgress: Uint8Array,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<Uint8Array>;
   uniffi_nobodywho_uniffi_fn_func_get_cached_models(
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
@@ -1794,12 +1637,16 @@ interface NativeModuleInterface {
     projectionModelPath: Uint8Array,
     draftModelPath: Uint8Array,
     onDownloadProgress: Uint8Array,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<bigint>;
   uniffi_nobodywho_uniffi_fn_func_load_speech_to_text(
     source: Uint8Array,
     language: Uint8Array,
     quantization: Uint8Array,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<bigint>;
   uniffi_nobodywho_uniffi_fn_func_load_voice_activity_detection(
     source: Uint8Array,
     sampleRate: number,
@@ -1808,7 +1655,9 @@ interface NativeModuleInterface {
     minSpeechDurationMs: Uint8Array,
     prerollDurationMs: Uint8Array,
     device: Uint8Array,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<bigint>;
   uniffi_nobodywho_uniffi_fn_func_sampler_preset_constrain_with_grammar(
     grammar: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
@@ -1860,71 +1709,107 @@ interface NativeModuleInterface {
   uniffi_nobodywho_uniffi_fn_method_rustchat_ask(
     uniffiSelf: bigint,
     message: Uint8Array,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<bigint>;
   uniffi_nobodywho_uniffi_fn_method_rustchat_ask_with_json_prompt(
     uniffiSelf: bigint,
     json: Uint8Array,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<bigint>;
   uniffi_nobodywho_uniffi_fn_method_rustchat_ask_with_prompt(
     uniffiSelf: bigint,
     parts: Uint8Array,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<bigint>;
   uniffi_nobodywho_uniffi_fn_method_rustchat_complete(
     uniffiSelf: bigint,
     messages: Uint8Array,
     options: Uint8Array,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<bigint>;
   uniffi_nobodywho_uniffi_fn_method_rustchat_get_chat_history(
     uniffiSelf: bigint,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<Uint8Array>;
   uniffi_nobodywho_uniffi_fn_method_rustchat_get_sampler_config_json(
     uniffiSelf: bigint,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<Uint8Array>;
   uniffi_nobodywho_uniffi_fn_method_rustchat_get_stats(
     uniffiSelf: bigint,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<Uint8Array>;
   uniffi_nobodywho_uniffi_fn_method_rustchat_get_system_prompt(
     uniffiSelf: bigint,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<Uint8Array>;
   uniffi_nobodywho_uniffi_fn_method_rustchat_get_template_variables(
     uniffiSelf: bigint,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<Uint8Array>;
   uniffi_nobodywho_uniffi_fn_method_rustchat_mtp_acceptance_rate(
     uniffiSelf: bigint,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<Uint8Array>;
   uniffi_nobodywho_uniffi_fn_method_rustchat_reset_context(
     uniffiSelf: bigint,
     systemPrompt: Uint8Array,
     tools: Uint8Array,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<void>;
   uniffi_nobodywho_uniffi_fn_method_rustchat_reset_history(
     uniffiSelf: bigint,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<void>;
   uniffi_nobodywho_uniffi_fn_method_rustchat_set_chat_history(
     uniffiSelf: bigint,
     messages: Uint8Array,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<void>;
   uniffi_nobodywho_uniffi_fn_method_rustchat_set_context_shift(
     uniffiSelf: bigint,
     options: Uint8Array,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<void>;
   uniffi_nobodywho_uniffi_fn_method_rustchat_set_sampler_config(
     uniffiSelf: bigint,
     sampler: bigint,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<void>;
   uniffi_nobodywho_uniffi_fn_method_rustchat_set_system_prompt(
     uniffiSelf: bigint,
     systemPrompt: Uint8Array,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<void>;
   uniffi_nobodywho_uniffi_fn_method_rustchat_set_template_variable(
     uniffiSelf: bigint,
     name: Uint8Array,
     value: number,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<void>;
   uniffi_nobodywho_uniffi_fn_method_rustchat_set_tools(
     uniffiSelf: bigint,
     tools: Uint8Array,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<void>;
   uniffi_nobodywho_uniffi_fn_method_rustchat_stop_generation(
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
@@ -1932,25 +1817,35 @@ interface NativeModuleInterface {
   uniffi_nobodywho_uniffi_fn_method_rustchat_tokenize(
     uniffiSelf: bigint,
     message: Uint8Array,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<Uint8Array>;
   uniffi_nobodywho_uniffi_fn_method_rustchat_tokenize_with_prompt(
     uniffiSelf: bigint,
     parts: Uint8Array,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<Uint8Array>;
   uniffi_nobodywho_uniffi_fn_constructor_rustcrossencoder_create(
     model: bigint,
     contextSize: Uint8Array,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<bigint>;
   uniffi_nobodywho_uniffi_fn_method_rustcrossencoder_rank(
     uniffiSelf: bigint,
     query: Uint8Array,
     documents: Uint8Array,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<Uint8Array>;
   uniffi_nobodywho_uniffi_fn_method_rustcrossencoder_rank_and_sort_json(
     uniffiSelf: bigint,
     query: Uint8Array,
     documents: Uint8Array,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<Uint8Array>;
   uniffi_nobodywho_uniffi_fn_constructor_rustdecision_new(
     model: bigint,
     nCtx: Uint8Array,
@@ -1960,19 +1855,27 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     stateJson: Uint8Array,
     questionsJson: Uint8Array,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<Uint8Array>;
   uniffi_nobodywho_uniffi_fn_constructor_rustencoder_create(
     model: bigint,
     contextSize: Uint8Array,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<bigint>;
   uniffi_nobodywho_uniffi_fn_method_rustencoder_encode(
     uniffiSelf: bigint,
     text: Uint8Array,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<Uint8Array>;
   uniffi_nobodywho_uniffi_fn_method_rustencoder_encode_batch(
     uniffiSelf: bigint,
     texts: Uint8Array,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<Uint8Array>;
   uniffi_nobodywho_uniffi_fn_method_rustmodel_max_ctx(
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
@@ -2000,13 +1903,19 @@ interface NativeModuleInterface {
   ): bigint;
   uniffi_nobodywho_uniffi_fn_method_rustspeechtotextstream_completed(
     uniffiSelf: bigint,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<Uint8Array>;
   uniffi_nobodywho_uniffi_fn_method_rustspeechtotextstream_next_token(
     uniffiSelf: bigint,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<Uint8Array>;
   uniffi_nobodywho_uniffi_fn_constructor_rusttexttospeech_load(
     options: Uint8Array,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<bigint>;
   uniffi_nobodywho_uniffi_fn_constructor_rusttexttospeech_new(
     options: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
@@ -2019,13 +1928,19 @@ interface NativeModuleInterface {
   uniffi_nobodywho_uniffi_fn_method_rusttexttospeech_synthesize_async(
     uniffiSelf: bigint,
     text: Uint8Array,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<Uint8Array>;
   uniffi_nobodywho_uniffi_fn_method_rusttokenstream_completed(
     uniffiSelf: bigint,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<Uint8Array>;
   uniffi_nobodywho_uniffi_fn_method_rusttokenstream_next_token(
     uniffiSelf: bigint,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<Uint8Array>;
   uniffi_nobodywho_uniffi_fn_constructor_rusttool_new(
     name: Uint8Array,
     description: Uint8Array,
@@ -2045,7 +1960,9 @@ interface NativeModuleInterface {
   ): Uint8Array;
   uniffi_nobodywho_uniffi_fn_method_rusttool_next_pending_call(
     uniffiSelf: bigint,
-  ): bigint;
+    uniffi_out_err: UniffiRustCallStatus,
+    uniffi_signal: AbortSignal | undefined,
+  ): Promise<Uint8Array>;
   uniffi_nobodywho_uniffi_fn_method_rusttool_resolve_pending_call(
     uniffiSelf: bigint,
     callId: Uint8Array,

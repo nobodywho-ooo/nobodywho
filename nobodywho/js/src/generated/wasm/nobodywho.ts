@@ -5,13 +5,13 @@
 // @ts-nocheck
 import nativeModule from "./nobodywho-ffi";
 import {
-  type UniffiRustFutureContinuationCallback,
   type UniffiForeignFutureDroppedCallback,
   type UniffiForeignFutureDroppedCallbackStruct,
   type UniffiVTableCallbackInterfaceNobodywhoRustDownloadProgressCallback,
   type UniffiVTableCallbackInterfaceNobodywhoRustToolCallback,
 } from "./nobodywho-ffi";
 import {
+  type Cursor as UniffiCursor,
   type FfiConverter,
   type UniffiByteArray,
   type UniffiGcObject,
@@ -20,7 +20,6 @@ import {
   type UniffiReferenceHolder,
   type UniffiRustCallStatus,
   AbstractFfiConverterByteArray,
-  Cursor,
   FfiConverterArray,
   FfiConverterArrayBuffer,
   FfiConverterBool,
@@ -45,7 +44,7 @@ import {
   pointerLiteralSymbol,
   uniffiCreateFfiConverterString,
   uniffiCreateRecord,
-  uniffiRustCallAsync,
+  uniffiRustCallAsyncEntry,
   uniffiTraitInterfaceCall,
   uniffiTypeNameSymbol,
   variantOrdinalSymbol,
@@ -91,9 +90,9 @@ export async function downloadModel(
   onDownloadProgress: RustDownloadProgressCallback | undefined,
   asyncOpts_?: { signal: AbortSignal },
 ): Promise<string> /*throws*/ {
-  return await uniffiRustCallAsync(
+  return await uniffiRustCallAsyncEntry(
     /*rustCaller:*/ uniffiCaller,
-    /*rustFutureFunc:*/ () => {
+    /*entry:*/ (__status, __signal) => {
       return nativeModule().uniffi_nobodywho_uniffi_fn_func_download_model(
         FfiConverterString.lower(modelPath, nativeModule().rustbuffer_alloc),
         FfiConverterOptionalMapStringString.lower(
@@ -104,21 +103,13 @@ export async function downloadModel(
           onDownloadProgress,
           nativeModule().rustbuffer_alloc,
         ),
+        __status,
+        __signal,
       );
     },
-    /*pollFunc:*/ nativeModule()
-      .ffi_nobodywho_uniffi_rust_future_poll_rust_buffer,
-    /*cancelFunc:*/ nativeModule()
-      .ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer,
-    /*completeFunc:*/ nativeModule()
-      .ffi_nobodywho_uniffi_rust_future_complete_rust_buffer,
-    /*freeFunc:*/ nativeModule()
-      .ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
     // Borrowed view over foreign memory: the call site owns the free,
     // as on the sync paths. Unconditional — a no-op where buffers are
     // already JS-owned.
@@ -183,9 +174,9 @@ export async function loadModel(
   onDownloadProgress: RustDownloadProgressCallback | undefined,
   asyncOpts_?: { signal: AbortSignal },
 ): Promise<RustModelLike> /*throws*/ {
-  return await uniffiRustCallAsync(
+  return await uniffiRustCallAsyncEntry(
     /*rustCaller:*/ uniffiCaller,
-    /*rustFutureFunc:*/ () => {
+    /*entry:*/ (__status, __signal) => {
       return nativeModule().uniffi_nobodywho_uniffi_fn_func_load_model(
         FfiConverterString.lower(modelPath, nativeModule().rustbuffer_alloc),
         FfiConverterBool.lower(useGpu, nativeModule().rustbuffer_alloc),
@@ -201,18 +192,13 @@ export async function loadModel(
           onDownloadProgress,
           nativeModule().rustbuffer_alloc,
         ),
+        __status,
+        __signal,
       );
     },
-    /*pollFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_poll_u64,
-    /*cancelFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_cancel_u64,
-    /*completeFunc:*/ nativeModule()
-      .ffi_nobodywho_uniffi_rust_future_complete_u64,
-    /*freeFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_free_u64,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
     /*liftFunc:*/ FfiConverterTypeRustModel.lift.bind(
       FfiConverterTypeRustModel,
     ),
@@ -238,9 +224,9 @@ export async function loadSpeechToText(
   quantization: string | undefined,
   asyncOpts_?: { signal: AbortSignal },
 ): Promise<RustSpeechToTextLike> /*throws*/ {
-  return await uniffiRustCallAsync(
+  return await uniffiRustCallAsyncEntry(
     /*rustCaller:*/ uniffiCaller,
-    /*rustFutureFunc:*/ () => {
+    /*entry:*/ (__status, __signal) => {
       return nativeModule().uniffi_nobodywho_uniffi_fn_func_load_speech_to_text(
         FfiConverterString.lower(source, nativeModule().rustbuffer_alloc),
         FfiConverterOptionalString.lower(
@@ -251,18 +237,13 @@ export async function loadSpeechToText(
           quantization,
           nativeModule().rustbuffer_alloc,
         ),
+        __status,
+        __signal,
       );
     },
-    /*pollFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_poll_u64,
-    /*cancelFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_cancel_u64,
-    /*completeFunc:*/ nativeModule()
-      .ffi_nobodywho_uniffi_rust_future_complete_u64,
-    /*freeFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_free_u64,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
     /*liftFunc:*/ FfiConverterTypeRustSpeechToText.lift.bind(
       FfiConverterTypeRustSpeechToText,
     ),
@@ -294,9 +275,9 @@ export async function loadVoiceActivityDetection(
   device: string | undefined,
   asyncOpts_?: { signal: AbortSignal },
 ): Promise<RustVoiceActivityDetectionLike> /*throws*/ {
-  return await uniffiRustCallAsync(
+  return await uniffiRustCallAsyncEntry(
     /*rustCaller:*/ uniffiCaller,
-    /*rustFutureFunc:*/ () => {
+    /*entry:*/ (__status, __signal) => {
       return nativeModule().uniffi_nobodywho_uniffi_fn_func_load_voice_activity_detection(
         FfiConverterOptionalString.lower(
           source,
@@ -323,18 +304,13 @@ export async function loadVoiceActivityDetection(
           device,
           nativeModule().rustbuffer_alloc,
         ),
+        __status,
+        __signal,
       );
     },
-    /*pollFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_poll_u64,
-    /*cancelFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_cancel_u64,
-    /*completeFunc:*/ nativeModule()
-      .ffi_nobodywho_uniffi_rust_future_complete_u64,
-    /*freeFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_free_u64,
     // Async returns always go through the JS-side converter: the
-    // FFI symbol returns the future handle (u64), and the user-level
-    // RustBuffer comes back via the shared `rust_future_complete_*`
-    // export. The bytes the runtime hands back must be deserialized
-    // here using the per-callable return-type converter.
+    // completed future's value is deserialized here by the
+    // per-callable return-type converter.
     /*liftFunc:*/ FfiConverterTypeRustVoiceActivityDetection.lift.bind(
       FfiConverterTypeRustVoiceActivityDetection,
     ),
@@ -577,13 +553,13 @@ export const CachedModel = (() => {
 const FfiConverterTypeCachedModel = (() => {
   type TypeName = CachedModel;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
         path: FfiConverterString.readFromCursor(c),
         size: FfiConverterUInt64.readFromCursor(c),
       };
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       FfiConverterString.writeIntoCursor(value.path, c);
       FfiConverterUInt64.writeIntoCursor(value.size, c);
     }
@@ -620,13 +596,13 @@ export const ChatStats = (() => {
 const FfiConverterTypeChatStats = (() => {
   type TypeName = ChatStats;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
         contextSize: FfiConverterUInt32.readFromCursor(c),
         contextUsed: FfiConverterUInt32.readFromCursor(c),
       };
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       FfiConverterUInt32.writeIntoCursor(value.contextSize, c);
       FfiConverterUInt32.writeIntoCursor(value.contextUsed, c);
     }
@@ -728,7 +704,7 @@ export type ShiftTarget = InstanceType<
 const FfiConverterTypeShiftTarget = (() => {
   type TypeName = ShiftTarget;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       switch (c.readI32()) {
         case 1:
           return new ShiftTarget.Fraction({
@@ -742,7 +718,7 @@ const FfiConverterTypeShiftTarget = (() => {
           throw new UniffiInternalError.UnexpectedEnumCase();
       }
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       switch (value.tag) {
         case ShiftTarget_Tags.Fraction: {
           c.writeI32(1);
@@ -831,7 +807,7 @@ export const ContextShiftOptions = (() => {
 const FfiConverterTypeContextShiftOptions = (() => {
   type TypeName = ContextShiftOptions;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
         enabled: FfiConverterBool.readFromCursor(c),
         keepFirstTurns: FfiConverterUInt32.readFromCursor(c),
@@ -839,7 +815,7 @@ const FfiConverterTypeContextShiftOptions = (() => {
         target: FfiConverterOptionalTypeShiftTarget.readFromCursor(c),
       };
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       FfiConverterBool.writeIntoCursor(value.enabled, c);
       FfiConverterUInt32.writeIntoCursor(value.keepFirstTurns, c);
       FfiConverterUInt32.writeIntoCursor(value.keepLastTurns, c);
@@ -897,13 +873,13 @@ export const MtpConfig = (() => {
 const FfiConverterTypeMtpConfig = (() => {
   type TypeName = MtpConfig;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
         kMax: FfiConverterUInt32.readFromCursor(c),
         pMin: FfiConverterFloat32.readFromCursor(c),
       };
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       FfiConverterUInt32.writeIntoCursor(value.kMax, c);
       FfiConverterFloat32.writeIntoCursor(value.pMin, c);
     }
@@ -961,7 +937,7 @@ export type NobodyWhoError = InstanceType<(typeof NobodyWhoError)["Error"]>;
 const FfiConverterTypeNobodyWhoError = (() => {
   type TypeName = NobodyWhoError;
   class FfiConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       switch (c.readI32()) {
         case 1:
           return new NobodyWhoError.Error(FfiConverterString.readFromCursor(c));
@@ -970,7 +946,7 @@ const FfiConverterTypeNobodyWhoError = (() => {
           throw new UniffiInternalError.UnexpectedEnumCase();
       }
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       const obj = value as any;
       const index = obj[variantOrdinalSymbol] as number;
       c.writeI32(index);
@@ -1172,13 +1148,13 @@ export const PendingToolCall = (() => {
 const FfiConverterTypePendingToolCall = (() => {
   type TypeName = PendingToolCall;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
         callId: FfiConverterString.readFromCursor(c),
         argumentsJson: FfiConverterString.readFromCursor(c),
       };
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       FfiConverterString.writeIntoCursor(value.callId, c);
       FfiConverterString.writeIntoCursor(value.argumentsJson, c);
     }
@@ -1312,26 +1288,18 @@ export class RustTool extends UniffiAbstractObject implements RustToolLike {
   async nextPendingCall(asyncOpts_?: {
     signal: AbortSignal;
   }): Promise<PendingToolCall | undefined> {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rusttool_next_pending_call(
           uniffiTypeRustToolObjectFactory.clonePointer(this),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_poll_rust_buffer,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_rust_buffer,
-      /*freeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       // Borrowed view over foreign memory: the call site owns the free,
       // as on the sync paths. Unconditional — a no-op where buffers are
       // already JS-owned.
@@ -1496,7 +1464,7 @@ export const Options = (() => {
 const FfiConverterTypeOptions = (() => {
   type TypeName = Options;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
         sampler: FfiConverterOptionalTypeSamplerConfig.readFromCursor(c),
         templateVariables:
@@ -1504,7 +1472,7 @@ const FfiConverterTypeOptions = (() => {
         tools: FfiConverterOptionalSequenceTypeRustTool.readFromCursor(c),
       };
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       FfiConverterOptionalTypeSamplerConfig.writeIntoCursor(value.sampler, c);
       FfiConverterOptionalMapStringBoolean.writeIntoCursor(
         value.templateVariables,
@@ -1562,7 +1530,7 @@ export const TextToSpeechOptions = (() => {
 const FfiConverterTypeTextToSpeechOptions = (() => {
   type TypeName = TextToSpeechOptions;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
         source: FfiConverterString.readFromCursor(c),
         architecture: FfiConverterOptionalString.readFromCursor(c),
@@ -1577,7 +1545,7 @@ const FfiConverterTypeTextToSpeechOptions = (() => {
         device: FfiConverterOptionalString.readFromCursor(c),
       };
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       FfiConverterString.writeIntoCursor(value.source, c);
       FfiConverterOptionalString.writeIntoCursor(value.architecture, c);
       FfiConverterOptionalString.writeIntoCursor(value.voice, c);
@@ -1632,13 +1600,13 @@ export const ToolCall = (() => {
 const FfiConverterTypeToolCall = (() => {
   type TypeName = ToolCall;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
         name: FfiConverterString.readFromCursor(c),
         argumentsJson: FfiConverterString.readFromCursor(c),
       };
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       FfiConverterString.writeIntoCursor(value.name, c);
       FfiConverterString.writeIntoCursor(value.argumentsJson, c);
     }
@@ -1680,13 +1648,13 @@ export const ToolParameter = (() => {
 const FfiConverterTypeToolParameter = (() => {
   type TypeName = ToolParameter;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
         name: FfiConverterString.readFromCursor(c),
         schema: FfiConverterString.readFromCursor(c),
       };
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       FfiConverterString.writeIntoCursor(value.name, c);
       FfiConverterString.writeIntoCursor(value.schema, c);
     }
@@ -1814,7 +1782,7 @@ export type ContentPart = InstanceType<
 const FfiConverterTypeContentPart = (() => {
   type TypeName = ContentPart;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       switch (c.readI32()) {
         case 1:
           return new ContentPart.Text({
@@ -1832,7 +1800,7 @@ const FfiConverterTypeContentPart = (() => {
           throw new UniffiInternalError.UnexpectedEnumCase();
       }
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       switch (value.tag) {
         case ContentPart_Tags.Text: {
           c.writeI32(1);
@@ -1993,7 +1961,7 @@ export type MessageContent = InstanceType<
 const FfiConverterTypeMessageContent = (() => {
   type TypeName = MessageContent;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       switch (c.readI32()) {
         case 1:
           return new MessageContent.Text({
@@ -2011,7 +1979,7 @@ const FfiConverterTypeMessageContent = (() => {
           throw new UniffiInternalError.UnexpectedEnumCase();
       }
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       switch (value.tag) {
         case MessageContent_Tags.Text: {
           c.writeI32(1);
@@ -2207,7 +2175,7 @@ export type Message = InstanceType<
 const FfiConverterTypeMessage = (() => {
   type TypeName = Message;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       switch (c.readI32()) {
         case 1:
           return new Message.User({
@@ -2232,7 +2200,7 @@ const FfiConverterTypeMessage = (() => {
           throw new UniffiInternalError.UnexpectedEnumCase();
       }
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       switch (value.tag) {
         case Message_Tags.User: {
           c.writeI32(1);
@@ -2321,7 +2289,7 @@ export enum VoiceActivityDetectionEvent {
 const FfiConverterTypeVoiceActivityDetectionEvent = (() => {
   type TypeName = VoiceActivityDetectionEvent;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       switch (c.readI32()) {
         case 1:
           return VoiceActivityDetectionEvent.Speech;
@@ -2335,7 +2303,7 @@ const FfiConverterTypeVoiceActivityDetectionEvent = (() => {
           throw new UniffiInternalError.UnexpectedEnumCase();
       }
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       switch (value) {
         case VoiceActivityDetectionEvent.Speech:
           return c.writeI32(1);
@@ -2392,26 +2360,18 @@ export class RustTokenStream
   async completed(asyncOpts_?: {
     signal: AbortSignal;
   }): Promise<string> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rusttokenstream_completed(
           uniffiTypeRustTokenStreamObjectFactory.clonePointer(this),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_poll_rust_buffer,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_rust_buffer,
-      /*freeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       // Borrowed view over foreign memory: the call site owns the free,
       // as on the sync paths. Unconditional — a no-op where buffers are
       // already JS-owned.
@@ -2436,26 +2396,18 @@ export class RustTokenStream
   async nextToken(asyncOpts_?: {
     signal: AbortSignal;
   }): Promise<string | undefined> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rusttokenstream_next_token(
           uniffiTypeRustTokenStreamObjectFactory.clonePointer(this),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_poll_rust_buffer,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_rust_buffer,
-      /*freeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       // Borrowed view over foreign memory: the call site owns the free,
       // as on the sync paths. Unconditional — a no-op where buffers are
       // already JS-owned.
@@ -2821,25 +2773,19 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
     message: string,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<RustTokenStreamLike> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustchat_ask(
           uniffiTypeRustChatObjectFactory.clonePointer(this),
           FfiConverterString.lower(message, nativeModule().rustbuffer_alloc),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_poll_u64,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_u64,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_u64,
-      /*freeFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_free_u64,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       /*liftFunc:*/ FfiConverterTypeRustTokenStream.lift.bind(
         FfiConverterTypeRustTokenStream,
       ),
@@ -2861,25 +2807,19 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
     json: string,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<RustTokenStreamLike> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustchat_ask_with_json_prompt(
           uniffiTypeRustChatObjectFactory.clonePointer(this),
           FfiConverterString.lower(json, nativeModule().rustbuffer_alloc),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_poll_u64,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_u64,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_u64,
-      /*freeFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_free_u64,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       /*liftFunc:*/ FfiConverterTypeRustTokenStream.lift.bind(
         FfiConverterTypeRustTokenStream,
       ),
@@ -2901,28 +2841,22 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
     parts: Array<ContentPart>,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<RustTokenStreamLike> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustchat_ask_with_prompt(
           uniffiTypeRustChatObjectFactory.clonePointer(this),
           FfiConverterSequenceTypeContentPart.lower(
             parts,
             nativeModule().rustbuffer_alloc,
           ),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_poll_u64,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_u64,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_u64,
-      /*freeFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_free_u64,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       /*liftFunc:*/ FfiConverterTypeRustTokenStream.lift.bind(
         FfiConverterTypeRustTokenStream,
       ),
@@ -2951,9 +2885,9 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
     options: Options,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<RustTokenStreamLike> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustchat_complete(
           uniffiTypeRustChatObjectFactory.clonePointer(this),
           FfiConverterSequenceTypeMessage.lower(
@@ -2964,19 +2898,13 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
             options,
             nativeModule().rustbuffer_alloc,
           ),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_poll_u64,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_u64,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_u64,
-      /*freeFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_free_u64,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       /*liftFunc:*/ FfiConverterTypeRustTokenStream.lift.bind(
         FfiConverterTypeRustTokenStream,
       ),
@@ -2994,26 +2922,18 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
   async getChatHistory(asyncOpts_?: {
     signal: AbortSignal;
   }): Promise<Array<Message>> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustchat_get_chat_history(
           uniffiTypeRustChatObjectFactory.clonePointer(this),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_poll_rust_buffer,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_rust_buffer,
-      /*freeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       // Borrowed view over foreign memory: the call site owns the free,
       // as on the sync paths. Unconditional — a no-op where buffers are
       // already JS-owned.
@@ -3038,26 +2958,18 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
   async getSamplerConfigJson(asyncOpts_?: {
     signal: AbortSignal;
   }): Promise<string> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustchat_get_sampler_config_json(
           uniffiTypeRustChatObjectFactory.clonePointer(this),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_poll_rust_buffer,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_rust_buffer,
-      /*freeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       // Borrowed view over foreign memory: the call site owns the free,
       // as on the sync paths. Unconditional — a no-op where buffers are
       // already JS-owned.
@@ -3082,26 +2994,18 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
   async getStats(asyncOpts_?: {
     signal: AbortSignal;
   }): Promise<ChatStats> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustchat_get_stats(
           uniffiTypeRustChatObjectFactory.clonePointer(this),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_poll_rust_buffer,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_rust_buffer,
-      /*freeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       // Borrowed view over foreign memory: the call site owns the free,
       // as on the sync paths. Unconditional — a no-op where buffers are
       // already JS-owned.
@@ -3126,26 +3030,18 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
   async getSystemPrompt(asyncOpts_?: {
     signal: AbortSignal;
   }): Promise<string | undefined> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustchat_get_system_prompt(
           uniffiTypeRustChatObjectFactory.clonePointer(this),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_poll_rust_buffer,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_rust_buffer,
-      /*freeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       // Borrowed view over foreign memory: the call site owns the free,
       // as on the sync paths. Unconditional — a no-op where buffers are
       // already JS-owned.
@@ -3170,26 +3066,18 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
   async getTemplateVariables(asyncOpts_?: {
     signal: AbortSignal;
   }): Promise<Map<string, boolean>> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustchat_get_template_variables(
           uniffiTypeRustChatObjectFactory.clonePointer(this),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_poll_rust_buffer,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_rust_buffer,
-      /*freeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       // Borrowed view over foreign memory: the call site owns the free,
       // as on the sync paths. Unconditional — a no-op where buffers are
       // already JS-owned.
@@ -3216,26 +3104,18 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
   async mtpAcceptanceRate(asyncOpts_?: {
     signal: AbortSignal;
   }): Promise<number | undefined> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustchat_mtp_acceptance_rate(
           uniffiTypeRustChatObjectFactory.clonePointer(this),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_poll_rust_buffer,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_rust_buffer,
-      /*freeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       // Borrowed view over foreign memory: the call site owns the free,
       // as on the sync paths. Unconditional — a no-op where buffers are
       // already JS-owned.
@@ -3262,9 +3142,9 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
     tools: Array<RustToolLike> | undefined,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<void> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustchat_reset_context(
           uniffiTypeRustChatObjectFactory.clonePointer(this),
           FfiConverterOptionalString.lower(
@@ -3275,14 +3155,10 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
             tools,
             nativeModule().rustbuffer_alloc,
           ),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_poll_void,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_void,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_void,
-      /*freeFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_free_void,
       /*liftFunc:*/ (_v) => {},
       /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
       /*asyncOpts:*/ asyncOpts_,
@@ -3298,19 +3174,15 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
   async resetHistory(asyncOpts_?: {
     signal: AbortSignal;
   }): Promise<void> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustchat_reset_history(
           uniffiTypeRustChatObjectFactory.clonePointer(this),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_poll_void,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_void,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_void,
-      /*freeFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_free_void,
       /*liftFunc:*/ (_v) => {},
       /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
       /*asyncOpts:*/ asyncOpts_,
@@ -3327,23 +3199,19 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
     messages: Array<Message>,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<void> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustchat_set_chat_history(
           uniffiTypeRustChatObjectFactory.clonePointer(this),
           FfiConverterSequenceTypeMessage.lower(
             messages,
             nativeModule().rustbuffer_alloc,
           ),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_poll_void,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_void,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_void,
-      /*freeFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_free_void,
       /*liftFunc:*/ (_v) => {},
       /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
       /*asyncOpts:*/ asyncOpts_,
@@ -3360,23 +3228,19 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
     options: ContextShiftOptions,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<void> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustchat_set_context_shift(
           uniffiTypeRustChatObjectFactory.clonePointer(this),
           FfiConverterTypeContextShiftOptions.lower(
             options,
             nativeModule().rustbuffer_alloc,
           ),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_poll_void,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_void,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_void,
-      /*freeFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_free_void,
       /*liftFunc:*/ (_v) => {},
       /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
       /*asyncOpts:*/ asyncOpts_,
@@ -3393,23 +3257,19 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
     sampler: SamplerConfigLike,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<void> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustchat_set_sampler_config(
           uniffiTypeRustChatObjectFactory.clonePointer(this),
           FfiConverterTypeSamplerConfig.lower(
             sampler,
             nativeModule().rustbuffer_alloc,
           ),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_poll_void,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_void,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_void,
-      /*freeFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_free_void,
       /*liftFunc:*/ (_v) => {},
       /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
       /*asyncOpts:*/ asyncOpts_,
@@ -3426,23 +3286,19 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
     systemPrompt: string | undefined,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<void> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustchat_set_system_prompt(
           uniffiTypeRustChatObjectFactory.clonePointer(this),
           FfiConverterOptionalString.lower(
             systemPrompt,
             nativeModule().rustbuffer_alloc,
           ),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_poll_void,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_void,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_void,
-      /*freeFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_free_void,
       /*liftFunc:*/ (_v) => {},
       /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
       /*asyncOpts:*/ asyncOpts_,
@@ -3460,21 +3316,17 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
     value: boolean,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<void> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustchat_set_template_variable(
           uniffiTypeRustChatObjectFactory.clonePointer(this),
           FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
           FfiConverterBool.lower(value, nativeModule().rustbuffer_alloc),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_poll_void,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_void,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_void,
-      /*freeFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_free_void,
       /*liftFunc:*/ (_v) => {},
       /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
       /*asyncOpts:*/ asyncOpts_,
@@ -3491,23 +3343,19 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
     tools: Array<RustToolLike>,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<void> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustchat_set_tools(
           uniffiTypeRustChatObjectFactory.clonePointer(this),
           FfiConverterSequenceTypeRustTool.lower(
             tools,
             nativeModule().rustbuffer_alloc,
           ),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_poll_void,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_void,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_void,
-      /*freeFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_free_void,
       /*liftFunc:*/ (_v) => {},
       /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
       /*asyncOpts:*/ asyncOpts_,
@@ -3539,27 +3387,19 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
     message: string,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<Array<number | undefined>> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustchat_tokenize(
           uniffiTypeRustChatObjectFactory.clonePointer(this),
           FfiConverterString.lower(message, nativeModule().rustbuffer_alloc),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_poll_rust_buffer,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_rust_buffer,
-      /*freeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       // Borrowed view over foreign memory: the call site owns the free,
       // as on the sync paths. Unconditional — a no-op where buffers are
       // already JS-owned.
@@ -3586,30 +3426,22 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
     parts: Array<ContentPart>,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<Array<number | undefined>> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustchat_tokenize_with_prompt(
           uniffiTypeRustChatObjectFactory.clonePointer(this),
           FfiConverterSequenceTypeContentPart.lower(
             parts,
             nativeModule().rustbuffer_alloc,
           ),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_poll_rust_buffer,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_rust_buffer,
-      /*freeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       // Borrowed view over foreign memory: the call site owns the free,
       // as on the sync paths. Unconditional — a no-op where buffers are
       // already JS-owned.
@@ -3769,9 +3601,9 @@ export class RustCrossEncoder
     contextSize: number | undefined,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<RustCrossEncoderLike> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_constructor_rustcrossencoder_create(
           FfiConverterTypeRustModel.lower(
             model,
@@ -3781,19 +3613,13 @@ export class RustCrossEncoder
             contextSize,
             nativeModule().rustbuffer_alloc,
           ),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_poll_u64,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_u64,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_u64,
-      /*freeFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_free_u64,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       /*liftFunc:*/ FfiConverterTypeRustCrossEncoder.lift.bind(
         FfiConverterTypeRustCrossEncoder,
       ),
@@ -3813,9 +3639,9 @@ export class RustCrossEncoder
     documents: Array<string>,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<Array<number>> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustcrossencoder_rank(
           uniffiTypeRustCrossEncoderObjectFactory.clonePointer(this),
           FfiConverterString.lower(query, nativeModule().rustbuffer_alloc),
@@ -3823,21 +3649,13 @@ export class RustCrossEncoder
             documents,
             nativeModule().rustbuffer_alloc,
           ),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_poll_rust_buffer,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_rust_buffer,
-      /*freeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       // Borrowed view over foreign memory: the call site owns the free,
       // as on the sync paths. Unconditional — a no-op where buffers are
       // already JS-owned.
@@ -3866,9 +3684,9 @@ export class RustCrossEncoder
     documents: Array<string>,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<string> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustcrossencoder_rank_and_sort_json(
           uniffiTypeRustCrossEncoderObjectFactory.clonePointer(this),
           FfiConverterString.lower(query, nativeModule().rustbuffer_alloc),
@@ -3876,21 +3694,13 @@ export class RustCrossEncoder
             documents,
             nativeModule().rustbuffer_alloc,
           ),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_poll_rust_buffer,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_rust_buffer,
-      /*freeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       // Borrowed view over foreign memory: the call site owns the free,
       // as on the sync paths. Unconditional — a no-op where buffers are
       // already JS-owned.
@@ -4072,9 +3882,9 @@ export class RustDecision
     questionsJson: string,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<string> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustdecision_decide(
           uniffiTypeRustDecisionObjectFactory.clonePointer(this),
           FfiConverterString.lower(stateJson, nativeModule().rustbuffer_alloc),
@@ -4082,21 +3892,13 @@ export class RustDecision
             questionsJson,
             nativeModule().rustbuffer_alloc,
           ),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_poll_rust_buffer,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_rust_buffer,
-      /*freeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       // Borrowed view over foreign memory: the call site owns the free,
       // as on the sync paths. Unconditional — a no-op where buffers are
       // already JS-owned.
@@ -4252,9 +4054,9 @@ export class RustEncoder
     contextSize: number | undefined,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<RustEncoderLike> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_constructor_rustencoder_create(
           FfiConverterTypeRustModel.lower(
             model,
@@ -4264,19 +4066,13 @@ export class RustEncoder
             contextSize,
             nativeModule().rustbuffer_alloc,
           ),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_poll_u64,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_u64,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_u64,
-      /*freeFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_free_u64,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       /*liftFunc:*/ FfiConverterTypeRustEncoder.lift.bind(
         FfiConverterTypeRustEncoder,
       ),
@@ -4295,27 +4091,19 @@ export class RustEncoder
     text: string,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<Array<number>> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustencoder_encode(
           uniffiTypeRustEncoderObjectFactory.clonePointer(this),
           FfiConverterString.lower(text, nativeModule().rustbuffer_alloc),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_poll_rust_buffer,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_rust_buffer,
-      /*freeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       // Borrowed view over foreign memory: the call site owns the free,
       // as on the sync paths. Unconditional — a no-op where buffers are
       // already JS-owned.
@@ -4341,30 +4129,22 @@ export class RustEncoder
     texts: Array<string>,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<Array<Array<number>>> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustencoder_encode_batch(
           uniffiTypeRustEncoderObjectFactory.clonePointer(this),
           FfiConverterSequenceString.lower(
             texts,
             nativeModule().rustbuffer_alloc,
           ),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_poll_rust_buffer,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_rust_buffer,
-      /*freeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       // Borrowed view over foreign memory: the call site owns the free,
       // as on the sync paths. Unconditional — a no-op where buffers are
       // already JS-owned.
@@ -4665,26 +4445,18 @@ export class RustSpeechToTextStream
   async completed(asyncOpts_?: {
     signal: AbortSignal;
   }): Promise<string> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustspeechtotextstream_completed(
           uniffiTypeRustSpeechToTextStreamObjectFactory.clonePointer(this),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_poll_rust_buffer,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_rust_buffer,
-      /*freeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       // Borrowed view over foreign memory: the call site owns the free,
       // as on the sync paths. Unconditional — a no-op where buffers are
       // already JS-owned.
@@ -4709,26 +4481,18 @@ export class RustSpeechToTextStream
   async nextToken(asyncOpts_?: {
     signal: AbortSignal;
   }): Promise<string | undefined> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rustspeechtotextstream_next_token(
           uniffiTypeRustSpeechToTextStreamObjectFactory.clonePointer(this),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_poll_rust_buffer,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_rust_buffer,
-      /*freeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       // Borrowed view over foreign memory: the call site owns the free,
       // as on the sync paths. Unconditional — a no-op where buffers are
       // already JS-owned.
@@ -5121,27 +4885,21 @@ export class RustTextToSpeech
     options: TextToSpeechOptions,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<RustTextToSpeechLike> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_constructor_rusttexttospeech_load(
           FfiConverterTypeTextToSpeechOptions.lower(
             options,
             nativeModule().rustbuffer_alloc,
           ),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_poll_u64,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_u64,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_u64,
-      /*freeFunc:*/ nativeModule().ffi_nobodywho_uniffi_rust_future_free_u64,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       /*liftFunc:*/ FfiConverterTypeRustTextToSpeech.lift.bind(
         FfiConverterTypeRustTextToSpeech,
       ),
@@ -5184,27 +4942,19 @@ export class RustTextToSpeech
     text: string,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<ArrayBuffer> /*throws*/ {
-    return await uniffiRustCallAsync(
+    return await uniffiRustCallAsyncEntry(
       /*rustCaller:*/ uniffiCaller,
-      /*rustFutureFunc:*/ () => {
+      /*entry:*/ (__status, __signal) => {
         return nativeModule().uniffi_nobodywho_uniffi_fn_method_rusttexttospeech_synthesize_async(
           uniffiTypeRustTextToSpeechObjectFactory.clonePointer(this),
           FfiConverterString.lower(text, nativeModule().rustbuffer_alloc),
+          __status,
+          __signal,
         );
       },
-      /*pollFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_poll_rust_buffer,
-      /*cancelFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_cancel_rust_buffer,
-      /*completeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_complete_rust_buffer,
-      /*freeFunc:*/ nativeModule()
-        .ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       // Borrowed view over foreign memory: the call site owns the free,
       // as on the sync paths. Unconditional — a no-op where buffers are
       // already JS-owned.
