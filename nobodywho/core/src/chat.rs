@@ -1901,8 +1901,15 @@ impl Chat {
         // shortened one, during a context shift. The system prompt is not part
         // of that, so it is added here.
         let messages = &messages.with_system_prompt(self.system_prompt.as_deref());
+        let mut template_variables = self.template_variables.clone();
+        // Only some of the models `"auto"` picks think by default, so it has a default of its own.
+        if self.context.backing_cart().source() == "auto" {
+            template_variables
+                .entry("enable_thinking".to_string())
+                .or_insert(false);
+        }
         let template_context = ChatTemplateContext::new(
-            self.template_variables.clone(),
+            template_variables,
             (!self.tools.is_empty()).then(|| self.tools.clone()),
         );
         self.chat_template
@@ -3995,6 +4002,33 @@ mod tests {
         );
 
         Ok(())
+    }
+
+    /// Needs a model that thinks by default, like Qwen3.
+    #[test]
+    fn auto_does_not_think_unless_asked_to() {
+        let prompt = |source: Option<&str>, thinking: Option<bool>| {
+            let mut model = Arc::into_inner(test_utils::load_test_model()).unwrap();
+            if let Some(source) = source {
+                model.source = source.to_string();
+            }
+            let config = ChatConfig {
+                n_ctx: 512,
+                template_variables: thinking
+                    .map(|thinking| ("enable_thinking".to_string(), thinking))
+                    .into_iter()
+                    .collect(),
+                ..Default::default()
+            };
+            let mut worker = Chat::new(Arc::new(model), config).unwrap();
+            worker.messages.push_user("Hi".to_string());
+            worker.render(&worker.messages, true).unwrap()
+        };
+        let (thinks, does_not_think) = (prompt(None, Some(true)), prompt(None, Some(false)));
+        assert_ne!(thinks, does_not_think);
+        assert_eq!(prompt(Some("auto"), None), does_not_think);
+        assert_eq!(prompt(Some("auto"), Some(true)), thinks);
+        assert_eq!(prompt(None, None), thinks);
     }
 
     #[tokio::test]

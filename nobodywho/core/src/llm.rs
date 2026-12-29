@@ -33,7 +33,7 @@ pub(crate) static LLAMA_BACKEND: LazyLock<LlamaBackend> = LazyLock::new(|| {
 
 #[derive(Debug)]
 pub struct Model {
-    source: String,
+    pub(crate) source: String,
     pub(crate) language_model: LlamaModel,
     pub(crate) projection_model: Option<Mutex<ProjectionModel>>,
     pub(crate) draft_model: Option<DraftModel>,
