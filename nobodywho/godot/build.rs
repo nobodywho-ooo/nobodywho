@@ -14,9 +14,12 @@ fn main() {
     // time and can't be preempted by whatever copy the Godot binary exports.
     //
     // Dependency build scripts (llama-cpp-sys, ort) emit an explicit
-    // `-lstdc++`, which `-static-libstdc++` does not override. So we also
-    // place a copy of libstdc++.a in a search dir that is consulted first;
-    // `-lstdc++` then resolves to the static archive.
+    // `-lstdc++`. We place libstdc++.a in a search dir that is consulted
+    // first, so `-lstdc++` resolves to the static archive.
+    //
+    // Don't add `-static-libstdc++`: it has no effect here, because it only
+    // changes the libstdc++ that a C++ compiler driver links implicitly, not an
+    // explicit `-lstdc++`. Clang warns that it is unused.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux") {
         return;
     }
@@ -50,6 +53,5 @@ fn main() {
     std::fs::copy(&archive, &dest).expect("failed to copy libstdc++.a");
 
     println!("cargo:rustc-link-search=native={}", out_dir.display());
-    println!("cargo:rustc-link-arg=-static-libstdc++");
     println!("cargo:rustc-link-arg=-Wl,--exclude-libs,ALL");
 }

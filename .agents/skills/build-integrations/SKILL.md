@@ -48,10 +48,10 @@ LIBEXT=$([ "$(uname)" = "Darwin" ] && echo "dylib" || echo "so")
 LIBPATH="target/debug/libnobodywho_uniffi.$LIBEXT"
 
 # Swift
-./target/debug/uniffi-bindgen generate --library "$LIBPATH" --language swift --out-dir swift/generated
+./target/debug/uniffi-bindgen generate --library "$LIBPATH" --language swift --no-format --out-dir swift/generated
 
 # Kotlin
-./target/debug/uniffi-bindgen generate --library "$LIBPATH" --language kotlin --out-dir kotlin/common/generated
+./target/debug/uniffi-bindgen generate --library "$LIBPATH" --language kotlin --no-format --out-dir kotlin/common/generated
 
 # JavaScript
 npm run --prefix js generate-jsi-bindings -- $(realpath "$LIBPATH")

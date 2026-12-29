@@ -72,6 +72,7 @@ cargo build -p nobodywho-uniffi
 cargo run --bin uniffi-bindgen -- generate \
   --library target/debug/libnobodywho_uniffi.so \
   --language swift \
+  --no-format \
   --out-dir swift/generated
 ```
 

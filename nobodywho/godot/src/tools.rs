@@ -108,7 +108,11 @@ impl NobodyWhoTool {
 
 impl NobodyWhoTool {
     fn from_spec(spec: Result<ToolSpec, String>, ctx: &str) -> Gd<Self> {
-        let spec = spec.map_err(|e| godot_error!("{ctx}: {e}")).ok();
+        let spec = spec
+            .inspect_err(|e| {
+                godot_error!("{ctx}: {e}");
+            })
+            .ok();
         Gd::from_init_fn(|base| Self { spec, base })
     }
 

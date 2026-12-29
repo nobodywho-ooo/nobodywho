@@ -85,6 +85,7 @@ jobs:
           ../uniffi-host/uniffi-bindgen generate \
             --library ../uniffi-host/libnobodywho_uniffi.so \
             --language swift \
+            --no-format \
             --out-dir swift/generated
 
       - name: "Verify committed Swift bindings are up to date"
@@ -98,7 +99,7 @@ jobs:
             echo "  cd nobodywho && cargo build -p nobodywho-uniffi"
             echo "  cargo run --bin uniffi-bindgen -- generate \\"
             echo "    --library target/debug/libnobodywho_uniffi.so \\"
-            echo "    --language swift --out-dir swift/generated"
+            echo "    --language swift --no-format --out-dir swift/generated"
             exit 1
           fi
 
@@ -126,6 +127,7 @@ jobs:
           ../uniffi-host/uniffi-bindgen generate \
             --library ../uniffi-host/libnobodywho_uniffi.so \
             --language kotlin \
+            --no-format \
             --out-dir kotlin/common/generated
 
       - name: "Verify committed Kotlin bindings are up to date"
@@ -139,7 +141,7 @@ jobs:
             echo "  cd nobodywho && cargo build -p nobodywho-uniffi"
             echo "  cargo run --bin uniffi-bindgen -- generate \\"
             echo "    --library target/debug/libnobodywho_uniffi.so \\"
-            echo "    --language kotlin --out-dir kotlin/common/generated"
+            echo "    --language kotlin --no-format --out-dir kotlin/common/generated"
             exit 1
           fi
 
