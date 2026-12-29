@@ -12,6 +12,7 @@ import {
   type UniffiVTableCallbackInterfaceNobodywhoRustToolCallback,
 } from "./nobodywho-ffi";
 import {
+  type Cursor as UniffiCursor,
   type FfiConverter,
   type UniffiByteArray,
   type UniffiGcObject,
@@ -20,7 +21,6 @@ import {
   type UniffiReferenceHolder,
   type UniffiRustCallStatus,
   AbstractFfiConverterByteArray,
-  Cursor,
   FfiConverterArray,
   FfiConverterArrayBuffer,
   FfiConverterBool,
@@ -117,10 +117,8 @@ export async function downloadModel(
       /*freeFunc:*/ nativeModule()
         .ubrn_ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       // Borrowed view over foreign memory: the call site owns the free,
       // as on the sync paths. Unconditional — a no-op where buffers are
       // already JS-owned.
@@ -222,10 +220,8 @@ export async function loadModel(
       /*freeFunc:*/ nativeModule()
         .ubrn_ffi_nobodywho_uniffi_rust_future_free_u64,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       /*liftFunc:*/ FfiConverterTypeRustModel.lift.bind(
         FfiConverterTypeRustModel,
       ),
@@ -283,10 +279,8 @@ export async function loadSpeechToText(
       /*freeFunc:*/ nativeModule()
         .ubrn_ffi_nobodywho_uniffi_rust_future_free_u64,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       /*liftFunc:*/ FfiConverterTypeRustSpeechToText.lift.bind(
         FfiConverterTypeRustSpeechToText,
       ),
@@ -366,10 +360,8 @@ export async function loadVoiceActivityDetection(
       /*freeFunc:*/ nativeModule()
         .ubrn_ffi_nobodywho_uniffi_rust_future_free_u64,
       // Async returns always go through the JS-side converter: the
-      // FFI symbol returns the future handle (u64), and the user-level
-      // RustBuffer comes back via the shared `rust_future_complete_*`
-      // export. The bytes the runtime hands back must be deserialized
-      // here using the per-callable return-type converter.
+      // completed future's value is deserialized here by the
+      // per-callable return-type converter.
       /*liftFunc:*/ FfiConverterTypeRustVoiceActivityDetection.lift.bind(
         FfiConverterTypeRustVoiceActivityDetection,
       ),
@@ -654,13 +646,13 @@ export const CachedModel = (() => {
 const FfiConverterTypeCachedModel = (() => {
   type TypeName = CachedModel;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
         path: FfiConverterString.readFromCursor(c),
         size: FfiConverterUInt64.readFromCursor(c),
       };
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       FfiConverterString.writeIntoCursor(value.path, c);
       FfiConverterUInt64.writeIntoCursor(value.size, c);
     }
@@ -697,13 +689,13 @@ export const ChatStats = (() => {
 const FfiConverterTypeChatStats = (() => {
   type TypeName = ChatStats;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
         contextSize: FfiConverterUInt32.readFromCursor(c),
         contextUsed: FfiConverterUInt32.readFromCursor(c),
       };
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       FfiConverterUInt32.writeIntoCursor(value.contextSize, c);
       FfiConverterUInt32.writeIntoCursor(value.contextUsed, c);
     }
@@ -805,7 +797,7 @@ export type ShiftTarget = InstanceType<
 const FfiConverterTypeShiftTarget = (() => {
   type TypeName = ShiftTarget;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       switch (c.readI32()) {
         case 1:
           return new ShiftTarget.Fraction({
@@ -819,7 +811,7 @@ const FfiConverterTypeShiftTarget = (() => {
           throw new UniffiInternalError.UnexpectedEnumCase();
       }
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       switch (value.tag) {
         case ShiftTarget_Tags.Fraction: {
           c.writeI32(1);
@@ -908,7 +900,7 @@ export const ContextShiftOptions = (() => {
 const FfiConverterTypeContextShiftOptions = (() => {
   type TypeName = ContextShiftOptions;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
         enabled: FfiConverterBool.readFromCursor(c),
         keepFirstTurns: FfiConverterUInt32.readFromCursor(c),
@@ -916,7 +908,7 @@ const FfiConverterTypeContextShiftOptions = (() => {
         target: FfiConverterOptionalTypeShiftTarget.readFromCursor(c),
       };
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       FfiConverterBool.writeIntoCursor(value.enabled, c);
       FfiConverterUInt32.writeIntoCursor(value.keepFirstTurns, c);
       FfiConverterUInt32.writeIntoCursor(value.keepLastTurns, c);
@@ -974,13 +966,13 @@ export const MtpConfig = (() => {
 const FfiConverterTypeMtpConfig = (() => {
   type TypeName = MtpConfig;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
         kMax: FfiConverterUInt32.readFromCursor(c),
         pMin: FfiConverterFloat32.readFromCursor(c),
       };
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       FfiConverterUInt32.writeIntoCursor(value.kMax, c);
       FfiConverterFloat32.writeIntoCursor(value.pMin, c);
     }
@@ -1038,7 +1030,7 @@ export type NobodyWhoError = InstanceType<(typeof NobodyWhoError)["Error"]>;
 const FfiConverterTypeNobodyWhoError = (() => {
   type TypeName = NobodyWhoError;
   class FfiConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       switch (c.readI32()) {
         case 1:
           return new NobodyWhoError.Error(FfiConverterString.readFromCursor(c));
@@ -1047,7 +1039,7 @@ const FfiConverterTypeNobodyWhoError = (() => {
           throw new UniffiInternalError.UnexpectedEnumCase();
       }
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       const obj = value as any;
       const index = obj[variantOrdinalSymbol] as number;
       c.writeI32(index);
@@ -1239,13 +1231,13 @@ export const PendingToolCall = (() => {
 const FfiConverterTypePendingToolCall = (() => {
   type TypeName = PendingToolCall;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
         callId: FfiConverterString.readFromCursor(c),
         argumentsJson: FfiConverterString.readFromCursor(c),
       };
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       FfiConverterString.writeIntoCursor(value.callId, c);
       FfiConverterString.writeIntoCursor(value.argumentsJson, c);
     }
@@ -1397,10 +1389,8 @@ export class RustTool extends UniffiAbstractObject implements RustToolLike {
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         // Borrowed view over foreign memory: the call site owns the free,
         // as on the sync paths. Unconditional — a no-op where buffers are
         // already JS-owned.
@@ -1561,7 +1551,7 @@ export const Options = (() => {
 const FfiConverterTypeOptions = (() => {
   type TypeName = Options;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
         sampler: FfiConverterOptionalTypeSamplerConfig.readFromCursor(c),
         templateVariables:
@@ -1569,7 +1559,7 @@ const FfiConverterTypeOptions = (() => {
         tools: FfiConverterOptionalSequenceTypeRustTool.readFromCursor(c),
       };
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       FfiConverterOptionalTypeSamplerConfig.writeIntoCursor(value.sampler, c);
       FfiConverterOptionalMapStringBoolean.writeIntoCursor(
         value.templateVariables,
@@ -1627,7 +1617,7 @@ export const TextToSpeechOptions = (() => {
 const FfiConverterTypeTextToSpeechOptions = (() => {
   type TypeName = TextToSpeechOptions;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
         source: FfiConverterString.readFromCursor(c),
         architecture: FfiConverterOptionalString.readFromCursor(c),
@@ -1642,7 +1632,7 @@ const FfiConverterTypeTextToSpeechOptions = (() => {
         device: FfiConverterOptionalString.readFromCursor(c),
       };
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       FfiConverterString.writeIntoCursor(value.source, c);
       FfiConverterOptionalString.writeIntoCursor(value.architecture, c);
       FfiConverterOptionalString.writeIntoCursor(value.voice, c);
@@ -1697,13 +1687,13 @@ export const ToolCall = (() => {
 const FfiConverterTypeToolCall = (() => {
   type TypeName = ToolCall;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
         name: FfiConverterString.readFromCursor(c),
         argumentsJson: FfiConverterString.readFromCursor(c),
       };
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       FfiConverterString.writeIntoCursor(value.name, c);
       FfiConverterString.writeIntoCursor(value.argumentsJson, c);
     }
@@ -1745,13 +1735,13 @@ export const ToolParameter = (() => {
 const FfiConverterTypeToolParameter = (() => {
   type TypeName = ToolParameter;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       return {
         name: FfiConverterString.readFromCursor(c),
         schema: FfiConverterString.readFromCursor(c),
       };
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       FfiConverterString.writeIntoCursor(value.name, c);
       FfiConverterString.writeIntoCursor(value.schema, c);
     }
@@ -1879,7 +1869,7 @@ export type ContentPart = InstanceType<
 const FfiConverterTypeContentPart = (() => {
   type TypeName = ContentPart;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       switch (c.readI32()) {
         case 1:
           return new ContentPart.Text({
@@ -1897,7 +1887,7 @@ const FfiConverterTypeContentPart = (() => {
           throw new UniffiInternalError.UnexpectedEnumCase();
       }
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       switch (value.tag) {
         case ContentPart_Tags.Text: {
           c.writeI32(1);
@@ -2058,7 +2048,7 @@ export type MessageContent = InstanceType<
 const FfiConverterTypeMessageContent = (() => {
   type TypeName = MessageContent;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       switch (c.readI32()) {
         case 1:
           return new MessageContent.Text({
@@ -2076,7 +2066,7 @@ const FfiConverterTypeMessageContent = (() => {
           throw new UniffiInternalError.UnexpectedEnumCase();
       }
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       switch (value.tag) {
         case MessageContent_Tags.Text: {
           c.writeI32(1);
@@ -2272,7 +2262,7 @@ export type Message = InstanceType<
 const FfiConverterTypeMessage = (() => {
   type TypeName = Message;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       switch (c.readI32()) {
         case 1:
           return new Message.User({
@@ -2297,7 +2287,7 @@ const FfiConverterTypeMessage = (() => {
           throw new UniffiInternalError.UnexpectedEnumCase();
       }
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       switch (value.tag) {
         case Message_Tags.User: {
           c.writeI32(1);
@@ -2386,7 +2376,7 @@ export enum VoiceActivityDetectionEvent {
 const FfiConverterTypeVoiceActivityDetectionEvent = (() => {
   type TypeName = VoiceActivityDetectionEvent;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
+    readFromCursor(c: UniffiCursor): TypeName {
       switch (c.readI32()) {
         case 1:
           return VoiceActivityDetectionEvent.Speech;
@@ -2400,7 +2390,7 @@ const FfiConverterTypeVoiceActivityDetectionEvent = (() => {
           throw new UniffiInternalError.UnexpectedEnumCase();
       }
     }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       switch (value) {
         case VoiceActivityDetectionEvent.Speech:
           return c.writeI32(1);
@@ -2475,10 +2465,8 @@ export class RustTokenStream
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         // Borrowed view over foreign memory: the call site owns the free,
         // as on the sync paths. Unconditional — a no-op where buffers are
         // already JS-owned.
@@ -2527,10 +2515,8 @@ export class RustTokenStream
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         // Borrowed view over foreign memory: the call site owns the free,
         // as on the sync paths. Unconditional — a no-op where buffers are
         // already JS-owned.
@@ -2911,10 +2897,8 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_u64,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         /*liftFunc:*/ FfiConverterTypeRustTokenStream.lift.bind(
           FfiConverterTypeRustTokenStream,
         ),
@@ -2961,10 +2945,8 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_u64,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         /*liftFunc:*/ FfiConverterTypeRustTokenStream.lift.bind(
           FfiConverterTypeRustTokenStream,
         ),
@@ -3014,10 +2996,8 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_u64,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         /*liftFunc:*/ FfiConverterTypeRustTokenStream.lift.bind(
           FfiConverterTypeRustTokenStream,
         ),
@@ -3078,10 +3058,8 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_u64,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         /*liftFunc:*/ FfiConverterTypeRustTokenStream.lift.bind(
           FfiConverterTypeRustTokenStream,
         ),
@@ -3123,10 +3101,8 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         // Borrowed view over foreign memory: the call site owns the free,
         // as on the sync paths. Unconditional — a no-op where buffers are
         // already JS-owned.
@@ -3175,10 +3151,8 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         // Borrowed view over foreign memory: the call site owns the free,
         // as on the sync paths. Unconditional — a no-op where buffers are
         // already JS-owned.
@@ -3227,10 +3201,8 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         // Borrowed view over foreign memory: the call site owns the free,
         // as on the sync paths. Unconditional — a no-op where buffers are
         // already JS-owned.
@@ -3279,10 +3251,8 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         // Borrowed view over foreign memory: the call site owns the free,
         // as on the sync paths. Unconditional — a no-op where buffers are
         // already JS-owned.
@@ -3331,10 +3301,8 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         // Borrowed view over foreign memory: the call site owns the free,
         // as on the sync paths. Unconditional — a no-op where buffers are
         // already JS-owned.
@@ -3385,10 +3353,8 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         // Borrowed view over foreign memory: the call site owns the free,
         // as on the sync paths. Unconditional — a no-op where buffers are
         // already JS-owned.
@@ -3797,10 +3763,8 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         // Borrowed view over foreign memory: the call site owns the free,
         // as on the sync paths. Unconditional — a no-op where buffers are
         // already JS-owned.
@@ -3855,10 +3819,8 @@ export class RustChat extends UniffiAbstractObject implements RustChatLike {
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         // Borrowed view over foreign memory: the call site owns the free,
         // as on the sync paths. Unconditional — a no-op where buffers are
         // already JS-owned.
@@ -4039,10 +4001,8 @@ export class RustCrossEncoder
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_u64,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         /*liftFunc:*/ FfiConverterTypeRustCrossEncoder.lift.bind(
           FfiConverterTypeRustCrossEncoder,
         ),
@@ -4091,10 +4051,8 @@ export class RustCrossEncoder
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         // Borrowed view over foreign memory: the call site owns the free,
         // as on the sync paths. Unconditional — a no-op where buffers are
         // already JS-owned.
@@ -4152,10 +4110,8 @@ export class RustCrossEncoder
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         // Borrowed view over foreign memory: the call site owns the free,
         // as on the sync paths. Unconditional — a no-op where buffers are
         // already JS-owned.
@@ -4359,10 +4315,8 @@ export class RustDecision
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         // Borrowed view over foreign memory: the call site owns the free,
         // as on the sync paths. Unconditional — a no-op where buffers are
         // already JS-owned.
@@ -4539,10 +4493,8 @@ export class RustEncoder
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_u64,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         /*liftFunc:*/ FfiConverterTypeRustEncoder.lift.bind(
           FfiConverterTypeRustEncoder,
         ),
@@ -4586,10 +4538,8 @@ export class RustEncoder
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         // Borrowed view over foreign memory: the call site owns the free,
         // as on the sync paths. Unconditional — a no-op where buffers are
         // already JS-owned.
@@ -4643,10 +4593,8 @@ export class RustEncoder
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         // Borrowed view over foreign memory: the call site owns the free,
         // as on the sync paths. Unconditional — a no-op where buffers are
         // already JS-owned.
@@ -4951,10 +4899,8 @@ export class RustSpeechToTextStream
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         // Borrowed view over foreign memory: the call site owns the free,
         // as on the sync paths. Unconditional — a no-op where buffers are
         // already JS-owned.
@@ -5003,10 +4949,8 @@ export class RustSpeechToTextStream
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         // Borrowed view over foreign memory: the call site owns the free,
         // as on the sync paths. Unconditional — a no-op where buffers are
         // already JS-owned.
@@ -5404,10 +5348,8 @@ export class RustTextToSpeech
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_u64,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         /*liftFunc:*/ FfiConverterTypeRustTextToSpeech.lift.bind(
           FfiConverterTypeRustTextToSpeech,
         ),
@@ -5475,10 +5417,8 @@ export class RustTextToSpeech
         /*freeFunc:*/ nativeModule()
           .ubrn_ffi_nobodywho_uniffi_rust_future_free_rust_buffer,
         // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
         // Borrowed view over foreign memory: the call site owns the free,
         // as on the sync paths. Unconditional — a no-op where buffers are
         // already JS-owned.
