@@ -245,6 +245,14 @@ fn n_ubatch(has_projection_model: bool) -> u32 {
 /// driver allocations the dry run can't see.
 const FIT_MARGIN_BYTES: usize = 512 * 1024 * 1024;
 
+/// VRAM a context has to leave free, for what `plan_context` doesn't count: the state of recurrent
+/// layers (90 MiB for Qwen3.8-27B) and small allocations while generating. Has to be below
+/// `FIT_MARGIN_BYTES`, or a chat of the size we fitted for could be refused.
+const CONTEXT_MARGIN_BYTES: u64 = 192 * 1024 * 1024;
+
+/// VRAM a projection model needs besides its weights (230 MiB for Qwen3.8-27B's).
+const MMPROJ_COMPUTE_BYTES: usize = 256 * 1024 * 1024;
+
 /// GPU memory that MTP allocates once a chat starts, which llama.cpp's fit doesn't know about.
 /// Without room for it, a model that just fits loads fine and then fails on the first message.
 // FIXME(jonathan): remove this once llama.cpp's fit counts this memory itself.
@@ -315,7 +323,7 @@ pub(crate) fn fit_gpu_offload(
         })
     });
     let mut margins = vec![FIT_MARGIN_BYTES + draft_bytes; llama_cpp_2::max_devices()];
-    margins[0] += mmproj_path.map_or(0, |path| file_size("mmproj", path));
+    margins[0] += mmproj_path.map_or(0, |path| file_size("mmproj", path) + MMPROJ_COMPUTE_BYTES);
     // Mirror the context a default Chat creates (see `InferenceEngine::new`). Chats keep only
     // the sliding window of SWA layers; llama.cpp ignores this for models without them.
     let mut cparams = LlamaContextParams::default()
@@ -535,8 +543,10 @@ pub(crate) fn plan_context(
         // rest stays under a quarter more. A draft holds its logits twice, as picking its tokens
         // copies them, and its one-layer graph adds 5% (measured on Qwen3.8-27B). The MTP layers
         // come last, next to the output layer.
+        let margin = memory.vram.as_ref().map_or(0, |_| CONTEXT_MARGIN_BYTES);
         let output_layer_bytes = (
-            (lm.n_vocab() as f64 * 1.25 + draft_vocab as f64 * 2.05) * n_ubatch as f64 * 4.0,
+            margin as f64
+                + (lm.n_vocab() as f64 * 1.25 + draft_vocab as f64 * 2.05) * n_ubatch as f64 * 4.0,
             n_contexts * n_ubatch as f64 * 2.0 * 1.25
                 + (draft_kv_layers as u64 * kv_per_layer + draft_input_per_token) as f64,
         );
