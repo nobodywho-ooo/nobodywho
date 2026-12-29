@@ -181,8 +181,12 @@ pub(crate) fn discrete_gpus() -> impl Iterator<Item = llama_cpp_2::LlamaBackendD
         target_os = "ios",
         target_os = "android"
     ));
+    // Metal also reports an Intel Mac's integrated GPU as `Gpu`; only its Radeons have VRAM.
+    let has_vram = |name: &str| !cfg!(target_os = "macos") || name.contains("AMD");
     usable_gpus(backend_devices()).filter(move |d| {
-        !shared_ram && matches!(d.device_type, llama_cpp_2::LlamaBackendDeviceType::Gpu)
+        !shared_ram
+            && matches!(d.device_type, llama_cpp_2::LlamaBackendDeviceType::Gpu)
+            && has_vram(&d.description)
     })
 }
 
