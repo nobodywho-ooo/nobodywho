@@ -339,6 +339,7 @@ let response = try await chat.ask("Solve this logic puzzle: ...")
 ```
 
 When `enable_thinking` is enabled, these models will show their reasoning process before providing the final answer.
+A model loaded as `"auto"` doesn't think unless you turn `enable_thinking` on.
 
 :::info
 Note that template variables are model-specific. If a model's chat template doesn't use a specific variable, that variable will be ignored gracefully.

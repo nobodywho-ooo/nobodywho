@@ -277,6 +277,8 @@ val chat = Chat.fromPath(
 val response = chat.ask("Solve this logic puzzle: ...").completed()
 ```
 
+A model loaded as `"auto"` doesn't think unless you turn `enable_thinking` on.
+
 :::info
 Template variables are model-specific. If a model's chat template doesn't use a specific variable, it will be ignored.
 
