@@ -30,7 +30,7 @@ const chat = new Chat({ model });
 
 This allows for sharing the model between several `Chat` instances.
 
-You can pass `"auto"` as `modelPath` to select a chat model based on available memory.
+You can pass `"auto"` as `modelPath` to select a chat model based on the device's memory.
 
 ## Prompts and responses
 
