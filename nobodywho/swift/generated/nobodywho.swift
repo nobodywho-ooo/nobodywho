@@ -4131,12 +4131,20 @@ public func FfiConverterTypeTextToSpeechOptions_lower(_ value: TextToSpeechOptio
 public struct ToolCall: Equatable, Hashable {
     public var name: String
     public var argumentsJson: String
+    /**
+     * Ties the call to its result. Always set on the calls the model makes.
+     */
+    public var id: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(name: String, argumentsJson: String) {
+    public init(name: String, argumentsJson: String, 
+        /**
+         * Ties the call to its result. Always set on the calls the model makes.
+         */id: String? = nil) {
         self.name = name
         self.argumentsJson = argumentsJson
+        self.id = id
     }
 
     
@@ -4156,13 +4164,15 @@ public struct FfiConverterTypeToolCall: FfiConverterRustBuffer {
         return
             try ToolCall(
                 name: FfiConverterString.read(from: &buf), 
-                argumentsJson: FfiConverterString.read(from: &buf)
+                argumentsJson: FfiConverterString.read(from: &buf), 
+                id: FfiConverterOptionString.read(from: &buf)
         )
     }
 
     public static func write(_ value: ToolCall, into buf: inout [UInt8]) {
         FfiConverterString.write(value.name, into: &buf)
         FfiConverterString.write(value.argumentsJson, into: &buf)
+        FfiConverterOptionString.write(value.id, into: &buf)
     }
 }
 
@@ -4340,7 +4350,10 @@ public enum Message: Equatable, Hashable {
     )
     case system(content: MessageContent
     )
-    case tool(name: String, content: MessageContent
+    case tool(name: String, content: MessageContent, 
+        /**
+         * The id of the tool call this answers, if it had one.
+         */toolCallId: String? = nil
     )
 
 
@@ -4372,7 +4385,7 @@ public struct FfiConverterTypeMessage: FfiConverterRustBuffer {
         case 3: return .system(content: try FfiConverterTypeMessageContent.read(from: &buf)
         )
         
-        case 4: return .tool(name: try FfiConverterString.read(from: &buf), content: try FfiConverterTypeMessageContent.read(from: &buf)
+        case 4: return .tool(name: try FfiConverterString.read(from: &buf), content: try FfiConverterTypeMessageContent.read(from: &buf), toolCallId: try FfiConverterOptionString.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -4399,10 +4412,11 @@ public struct FfiConverterTypeMessage: FfiConverterRustBuffer {
             FfiConverterTypeMessageContent.write(content, into: &buf)
             
         
-        case let .tool(name,content):
+        case let .tool(name,content,toolCallId):
             writeInt(&buf, Int32(4))
             FfiConverterString.write(name, into: &buf)
             FfiConverterTypeMessageContent.write(content, into: &buf)
+            FfiConverterOptionString.write(toolCallId, into: &buf)
             
         }
     }

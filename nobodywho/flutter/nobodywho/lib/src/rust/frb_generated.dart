@@ -5466,6 +5466,7 @@ class NobodyWhoApiImpl extends NobodyWhoApiImplPlatform
         return Message_Tool(
           name: dco_decode_String(raw[1]),
           content: dco_decode_box_autoadd_message_content(raw[2]),
+          toolCallId: dco_decode_opt_String(raw[3]),
         );
       default:
         throw Exception("unreachable");
@@ -5676,11 +5677,12 @@ class NobodyWhoApiImpl extends NobodyWhoApiImplPlatform
   ToolCall dco_decode_tool_call(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return ToolCall(
-      name: dco_decode_String(arr[0]),
-      arguments: dco_decode_SerdeJsonValue(arr[1]),
+      id: dco_decode_opt_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      arguments: dco_decode_SerdeJsonValue(arr[2]),
     );
   }
 
@@ -6831,7 +6833,12 @@ class NobodyWhoApiImpl extends NobodyWhoApiImplPlatform
       case 3:
         var var_name = sse_decode_String(deserializer);
         var var_content = sse_decode_box_autoadd_message_content(deserializer);
-        return Message_Tool(name: var_name, content: var_content);
+        var var_toolCallId = sse_decode_opt_String(deserializer);
+        return Message_Tool(
+          name: var_name,
+          content: var_content,
+          toolCallId: var_toolCallId,
+        );
       default:
         throw UnimplementedError('');
     }
@@ -7112,9 +7119,10 @@ class NobodyWhoApiImpl extends NobodyWhoApiImplPlatform
   @protected
   ToolCall sse_decode_tool_call(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_opt_String(deserializer);
     var var_name = sse_decode_String(deserializer);
     var var_arguments = sse_decode_SerdeJsonValue(deserializer);
-    return ToolCall(name: var_name, arguments: var_arguments);
+    return ToolCall(id: var_id, name: var_name, arguments: var_arguments);
   }
 
   @protected
@@ -8354,10 +8362,15 @@ class NobodyWhoApiImpl extends NobodyWhoApiImplPlatform
       case Message_System(content: final content):
         sse_encode_i_32(2, serializer);
         sse_encode_box_autoadd_message_content(content, serializer);
-      case Message_Tool(name: final name, content: final content):
+      case Message_Tool(
+        name: final name,
+        content: final content,
+        toolCallId: final toolCallId,
+      ):
         sse_encode_i_32(3, serializer);
         sse_encode_String(name, serializer);
         sse_encode_box_autoadd_message_content(content, serializer);
+        sse_encode_opt_String(toolCallId, serializer);
     }
   }
 
@@ -8635,6 +8648,7 @@ class NobodyWhoApiImpl extends NobodyWhoApiImplPlatform
   @protected
   void sse_encode_tool_call(ToolCall self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_String(self.id, serializer);
     sse_encode_String(self.name, serializer);
     sse_encode_SerdeJsonValue(self.arguments, serializer);
   }

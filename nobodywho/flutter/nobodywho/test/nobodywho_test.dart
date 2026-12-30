@@ -413,6 +413,8 @@ void main() {
       // Check the tool response
       expect(toolRespMessage.name, equals('sparklify'));
       expect(toolRespMessage.content.text, contains('✨test✨'));
+      expect(toolCall.id, isNotNull);
+      expect(toolRespMessage.toolCallId, equals(toolCall.id));
     });
 
     test('Tools work with custom sampler', () async {
@@ -722,6 +724,13 @@ void main() {
       expect(msg, isA<nobodywho.Message_Tool>());
       expect((msg as nobodywho.Message_Tool).name, equals('calculator'));
       expect(msg.content, equals(nobodywho.textContent('42')));
+      expect(msg.toolCallId, isNull);
+    });
+
+    test('Message.tool keeps the id of the call it answers', () {
+      final msg = nobodywho.toolMessage('calculator', '42', toolCallId: 'call_1');
+
+      expect((msg as nobodywho.Message_Tool).toolCallId, equals('call_1'));
     });
 
     test('Message.tool with JSON content', () {

@@ -7306,6 +7306,11 @@ data class ToolCall (
     var `name`: kotlin.String
     , 
     var `argumentsJson`: kotlin.String
+    , 
+    /**
+     * Ties the call to its result. Always set on the calls the model makes.
+     */
+    var `id`: kotlin.String? = null 
     
 ){
     
@@ -7324,17 +7329,20 @@ public object FfiConverterTypeToolCall: FfiConverterRustBuffer<ToolCall> {
         return ToolCall(
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
     override fun allocationSize(value: ToolCall) = (
             FfiConverterString.allocationSize(value.`name`) +
-            FfiConverterString.allocationSize(value.`argumentsJson`)
+            FfiConverterString.allocationSize(value.`argumentsJson`) +
+            FfiConverterOptionalString.allocationSize(value.`id`)
     )
 
     override fun write(value: ToolCall, buf: ByteBuffer) {
             FfiConverterString.write(value.`name`, buf)
             FfiConverterString.write(value.`argumentsJson`, buf)
+            FfiConverterOptionalString.write(value.`id`, buf)
     }
 }
 
@@ -7525,7 +7533,11 @@ sealed class Message {
     
     data class Tool(
         val `name`: kotlin.String, 
-        val `content`: uniffi.nobodywho.MessageContent) : Message()
+        val `content`: uniffi.nobodywho.MessageContent, 
+        /**
+         * The id of the tool call this answers, if it had one.
+         */
+        val `toolCallId`: kotlin.String? = null ) : Message()
         
     {
         
@@ -7562,6 +7574,7 @@ public object FfiConverterTypeMessage : FfiConverterRustBuffer<Message>{
             4 -> Message.Tool(
                 FfiConverterString.read(buf),
                 FfiConverterTypeMessageContent.read(buf),
+                FfiConverterOptionalString.read(buf),
                 )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
@@ -7596,6 +7609,7 @@ public object FfiConverterTypeMessage : FfiConverterRustBuffer<Message>{
                 4UL
                 + FfiConverterString.allocationSize(value.`name`)
                 + FfiConverterTypeMessageContent.allocationSize(value.`content`)
+                + FfiConverterOptionalString.allocationSize(value.`toolCallId`)
             )
         }
     }
@@ -7622,6 +7636,7 @@ public object FfiConverterTypeMessage : FfiConverterRustBuffer<Message>{
                 buf.putInt(4)
                 FfiConverterString.write(value.`name`, buf)
                 FfiConverterTypeMessageContent.write(value.`content`, buf)
+                FfiConverterOptionalString.write(value.`toolCallId`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }

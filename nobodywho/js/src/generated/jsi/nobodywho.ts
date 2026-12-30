@@ -1677,13 +1677,19 @@ const FfiConverterTypeTextToSpeechOptions = (() => {
 export type ToolCall = {
   name: string;
   argumentsJson: string;
+  /**
+   * Ties the call to its result. Always set on the calls the model makes.
+   */
+  id?: string;
 };
 
 /**
  * Generated factory for {@link ToolCall} record objects.
  */
 export const ToolCall = (() => {
-  const defaults = () => ({});
+  const defaults = () => ({
+    id: undefined,
+  });
   const create = (() => {
     return uniffiCreateRecord<ToolCall, ReturnType<typeof defaults>>(defaults);
   })();
@@ -1701,16 +1707,19 @@ const FfiConverterTypeToolCall = (() => {
       return {
         name: FfiConverterString.readFromCursor(c),
         argumentsJson: FfiConverterString.readFromCursor(c),
+        id: FfiConverterOptionalString.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
       FfiConverterString.writeIntoCursor(value.name, c);
       FfiConverterString.writeIntoCursor(value.argumentsJson, c);
+      FfiConverterOptionalString.writeIntoCursor(value.id, c);
     }
     allocationSize(value: TypeName): number {
       return (
         FfiConverterString.allocationSize(value.name) +
-        FfiConverterString.allocationSize(value.argumentsJson)
+        FfiConverterString.allocationSize(value.argumentsJson) +
+        FfiConverterOptionalString.allocationSize(value.id)
       );
     }
   }
@@ -2228,7 +2237,11 @@ export const Message = (() => {
 
   type Tool__interface = {
     tag: Message_Tags.Tool;
-    inner: Readonly<{ name: string; content: MessageContent }>;
+    inner: Readonly<{
+      name: string;
+      content: MessageContent;
+      toolCallId?: string;
+    }>;
   };
   class Tool_ extends UniffiEnum implements Tool__interface {
     /**
@@ -2237,15 +2250,35 @@ export const Message = (() => {
      */
     readonly [uniffiTypeNameSymbol] = "Message";
     readonly tag = Message_Tags.Tool;
-    readonly inner: Readonly<{ name: string; content: MessageContent }>;
-    constructor(inner: { name: string; content: MessageContent }) {
+    readonly inner: Readonly<{
+      name: string;
+      content: MessageContent;
+      toolCallId?: string;
+    }>;
+    constructor(inner: {
+      name: string;
+      content: MessageContent;
+      toolCallId?: string;
+    }) {
       super("Message", "Tool");
 
       this.inner = Object.freeze(inner);
     }
-    static new(inner: { name: string; content: MessageContent }): Tool_ {
-      return new Tool_(inner);
-    }
+    static new = (() => {
+      type Inner = {
+        name: string;
+        content: MessageContent;
+        toolCallId?: string;
+      };
+      const defaults = () => ({
+        toolCallId: undefined,
+      });
+      const create = uniffiCreateRecord<Inner, ReturnType<typeof defaults>>(
+        defaults,
+      );
+      return (partial: Parameters<typeof create>[0]): Tool_ =>
+        new Tool_(create(partial));
+    })();
 
     static instanceOf(obj: any): obj is Tool_ {
       return obj.tag === Message_Tags.Tool;
@@ -2292,6 +2325,7 @@ const FfiConverterTypeMessage = (() => {
           return new Message.Tool({
             name: FfiConverterString.readFromCursor(c),
             content: FfiConverterTypeMessageContent.readFromCursor(c),
+            toolCallId: FfiConverterOptionalString.readFromCursor(c),
           });
         default:
           throw new UniffiInternalError.UnexpectedEnumCase();
@@ -2326,6 +2360,7 @@ const FfiConverterTypeMessage = (() => {
           const inner = value.inner;
           FfiConverterString.writeIntoCursor(inner.name, c);
           FfiConverterTypeMessageContent.writeIntoCursor(inner.content, c);
+          FfiConverterOptionalString.writeIntoCursor(inner.toolCallId, c);
           return;
         }
         default:
@@ -2361,6 +2396,7 @@ const FfiConverterTypeMessage = (() => {
           let size = 4;
           size += FfiConverterString.allocationSize(inner.name);
           size += FfiConverterTypeMessageContent.allocationSize(inner.content);
+          size += FfiConverterOptionalString.allocationSize(inner.toolCallId);
           return size;
         }
         default:

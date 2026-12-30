@@ -529,13 +529,13 @@ return tool(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( MessageContent content)?  user,TResult Function( MessageContent content,  List<ToolCall>? toolCalls)?  assistant,TResult Function( MessageContent content)?  system,TResult Function( String name,  MessageContent content)?  tool,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( MessageContent content)?  user,TResult Function( MessageContent content,  List<ToolCall>? toolCalls)?  assistant,TResult Function( MessageContent content)?  system,TResult Function( String name,  MessageContent content,  String? toolCallId)?  tool,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case Message_User() when user != null:
 return user(_that.content);case Message_Assistant() when assistant != null:
 return assistant(_that.content,_that.toolCalls);case Message_System() when system != null:
 return system(_that.content);case Message_Tool() when tool != null:
-return tool(_that.name,_that.content);case _:
+return tool(_that.name,_that.content,_that.toolCallId);case _:
   return orElse();
 
 }
@@ -553,13 +553,13 @@ return tool(_that.name,_that.content);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( MessageContent content)  user,required TResult Function( MessageContent content,  List<ToolCall>? toolCalls)  assistant,required TResult Function( MessageContent content)  system,required TResult Function( String name,  MessageContent content)  tool,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( MessageContent content)  user,required TResult Function( MessageContent content,  List<ToolCall>? toolCalls)  assistant,required TResult Function( MessageContent content)  system,required TResult Function( String name,  MessageContent content,  String? toolCallId)  tool,}) {final _that = this;
 switch (_that) {
 case Message_User():
 return user(_that.content);case Message_Assistant():
 return assistant(_that.content,_that.toolCalls);case Message_System():
 return system(_that.content);case Message_Tool():
-return tool(_that.name,_that.content);}
+return tool(_that.name,_that.content,_that.toolCallId);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -573,13 +573,13 @@ return tool(_that.name,_that.content);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( MessageContent content)?  user,TResult? Function( MessageContent content,  List<ToolCall>? toolCalls)?  assistant,TResult? Function( MessageContent content)?  system,TResult? Function( String name,  MessageContent content)?  tool,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( MessageContent content)?  user,TResult? Function( MessageContent content,  List<ToolCall>? toolCalls)?  assistant,TResult? Function( MessageContent content)?  system,TResult? Function( String name,  MessageContent content,  String? toolCallId)?  tool,}) {final _that = this;
 switch (_that) {
 case Message_User() when user != null:
 return user(_that.content);case Message_Assistant() when assistant != null:
 return assistant(_that.content,_that.toolCalls);case Message_System() when system != null:
 return system(_that.content);case Message_Tool() when tool != null:
-return tool(_that.name,_that.content);case _:
+return tool(_that.name,_that.content,_that.toolCallId);case _:
   return null;
 
 }
@@ -826,11 +826,13 @@ $MessageContentCopyWith<$Res> get content {
 
 
 class Message_Tool extends Message {
-  const Message_Tool({required this.name, required this.content}): super._();
+  const Message_Tool({required this.name, required this.content, this.toolCallId}): super._();
   
 
  final  String name;
 @override final  MessageContent content;
+/// The id of the tool call this answers, if it had one.
+ final  String? toolCallId;
 
 /// Create a copy of Message
 /// with the given fields replaced by the non-null parameter values.
@@ -842,16 +844,16 @@ $Message_ToolCopyWith<Message_Tool> get copyWith => _$Message_ToolCopyWithImpl<M
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Message_Tool&&(identical(other.name, name) || other.name == name)&&(identical(other.content, content) || other.content == content));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Message_Tool&&(identical(other.name, name) || other.name == name)&&(identical(other.content, content) || other.content == content)&&(identical(other.toolCallId, toolCallId) || other.toolCallId == toolCallId));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,name,content);
+int get hashCode => Object.hash(runtimeType,name,content,toolCallId);
 
 @override
 String toString() {
-  return 'Message.tool(name: $name, content: $content)';
+  return 'Message.tool(name: $name, content: $content, toolCallId: $toolCallId)';
 }
 
 
@@ -862,7 +864,7 @@ abstract mixin class $Message_ToolCopyWith<$Res> implements $MessageCopyWith<$Re
   factory $Message_ToolCopyWith(Message_Tool value, $Res Function(Message_Tool) _then) = _$Message_ToolCopyWithImpl;
 @override @useResult
 $Res call({
- String name, MessageContent content
+ String name, MessageContent content, String? toolCallId
 });
 
 
@@ -879,11 +881,12 @@ class _$Message_ToolCopyWithImpl<$Res>
 
 /// Create a copy of Message
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? name = null,Object? content = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? name = null,Object? content = null,Object? toolCallId = freezed,}) {
   return _then(Message_Tool(
 name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
 as String,content: null == content ? _self.content : content // ignore: cast_nullable_to_non_nullable
-as MessageContent,
+as MessageContent,toolCallId: freezed == toolCallId ? _self.toolCallId : toolCallId // ignore: cast_nullable_to_non_nullable
+as String?,
   ));
 }
 

@@ -35,7 +35,8 @@ export type Content = string | ContentPart[] | { type: "json"; json: string };
  * - **Assistant message:** `{ role: "assistant", content }`
  * - **Assistant tool call:** `{ role: "assistant", content, toolCalls }`
  * - **System message:** `{ role: "system", content }`
- * - **Tool response:** `{ role: "tool", name, content }`
+ * - **Tool response:** `{ role: "tool", name, content, toolCallId }`, where
+ *   `toolCallId` is the `id` of the call it answers, if that had one
  *
  * `content` is a string, a list of parts for multimodal input, or a
  * `{ type: "json", json }` wrapper for raw template passthrough.
@@ -59,7 +60,7 @@ export type Message =
   | { role: "assistant"; content: Content }
   | { role: "assistant"; content: Content; toolCalls: ToolCall[] }
   | { role: "system"; content: Content }
-  | { role: "tool"; name: string; content: Content };
+  | { role: "tool"; name: string; content: Content; toolCallId?: string };
 
 function partFromInternal(part: InternalContentPart): ContentPart {
   if (part.tag === ContentPart_Tags.Text) {
@@ -122,8 +123,13 @@ export function fromInternal(msg: InternalMessage): Message {
   } else if (msg.tag === Message_Tags.System) {
     return { role: "system", content: contentFromInternal(msg.inner.content) };
   } else {
-    const { name, content } = msg.inner;
-    return { role: "tool", name, content: contentFromInternal(content) };
+    const { name, content, toolCallId } = msg.inner;
+    return {
+      role: "tool",
+      name,
+      content: contentFromInternal(content),
+      ...(toolCallId != null && { toolCallId }),
+    };
   }
 }
 
@@ -151,6 +157,7 @@ export function toInternal(msg: Message): InternalMessage {
     return new InternalMessage.Tool({
       name: msg.name,
       content: contentToInternal(msg.content),
+      toolCallId: msg.toolCallId,
     });
   }
 }
