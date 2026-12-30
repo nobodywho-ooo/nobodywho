@@ -232,6 +232,7 @@ pub(crate) struct InferenceEngine<'a> {
     n_past: i32,
     tokenizer: Tokenizer<'a>,
     // Configured limits before llama.cpp's internal rounding.
+    n_ctx: usize,
     batch_capacity: BatchCapacity,
     /// Batch that's used when decoding. Stored here to re-use the allocation.
     batch: LlamaBatch<'static>,
@@ -289,10 +290,11 @@ impl<'a> InferenceEngine<'a> {
         };
         // Bidirectional attention needs the whole input in one microbatch.
         // This includes Laya, even with one sequence and no embedding pooling.
-        let n_ubatch = if use_embeddings {
-            planned_n_ctx
+        // Chats read long prompts in pieces of `n_batch` instead.
+        let (n_batch, n_ubatch) = if use_embeddings {
+            (planned_n_ctx, planned_n_ctx)
         } else {
-            planned_n_ubatch
+            (planned_n_ctx.min(memory::CHAT_N_BATCH), planned_n_ubatch)
         };
 
         // A full-size SWA cache can be cut anywhere, but costs as much as full attention
@@ -302,7 +304,7 @@ impl<'a> InferenceEngine<'a> {
         let ctx_params = LlamaContextParams::default()
             .with_swa_full(use_embeddings)
             .with_n_ctx(std::num::NonZero::new(planned_n_ctx))
-            .with_n_batch(planned_n_ctx) // n_batch sets the max size of a batch (i.e. max prompt size)
+            .with_n_batch(n_batch)
             .with_n_ubatch(n_ubatch)
             .with_n_seq_max(n_seq_max)
             .with_n_threads(n_threads)
@@ -322,7 +324,6 @@ impl<'a> InferenceEngine<'a> {
         let ctx = model
             .language_model
             .new_context(&llm::LLAMA_BACKEND, ctx_params)?;
-        let n_batch = planned_n_ctx as usize;
 
         let engine_ctx = if let Some(mtp_config) = mtp {
             let draft_model = match &model.draft_model {
@@ -336,7 +337,7 @@ impl<'a> InferenceEngine<'a> {
                     // MTP replays every batch the target decodes, prompts included.
                     let draft_params = LlamaContextParams::default()
                         .with_n_ctx(std::num::NonZero::new(planned_n_ctx))
-                        .with_n_batch(planned_n_ctx)
+                        .with_n_batch(n_batch)
                         .with_n_ubatch(n_ubatch)
                         .with_n_threads(n_threads)
                         .with_n_threads_batch(n_threads)
@@ -370,8 +371,9 @@ impl<'a> InferenceEngine<'a> {
             &model.language_model,
             engine_ctx,
             projection_model,
+            planned_n_ctx as usize,
             BatchCapacity {
-                tokens: n_batch,
+                tokens: n_batch as usize,
                 sequences: n_seq_max as usize,
             },
             tokenizer,
@@ -383,13 +385,14 @@ impl<'a> InferenceEngine<'a> {
         model: &LlamaModel,
         ctx: EngineContext<'a>,
         projection_model: Option<&'a Mutex<ProjectionModel>>,
+        n_ctx: usize,
         batch_capacity: BatchCapacity,
         tokenizer: Tokenizer<'a>,
         use_embeddings: bool,
     ) -> Self {
         // The batch limit is sequence IDs per token; each embedding token
         // belongs to one sequence.
-        let batch = LlamaBatch::new(ctx.n_ctx() as usize, 1);
+        let batch = LlamaBatch::new(batch_capacity.tokens, 1);
         let has_recurrent_memory = model.is_recurrent() || model.is_hybrid();
         // Embedding contexts use a full-size cache instead (see `with_swa_full` in `new`).
         let n_swa = Some(model.n_swa()).filter(|&n_swa| n_swa > 0 && !use_embeddings);
@@ -397,6 +400,7 @@ impl<'a> InferenceEngine<'a> {
         Self {
             n_past: 0,
             ctx,
+            n_ctx,
             batch_capacity,
             batch,
             projection_model,
@@ -645,13 +649,24 @@ impl<'a> InferenceEngine<'a> {
             self.kv_mirror();
             match &chunk {
                 TokenizerChunk::Text(tokens, _) => {
-                    self.read_text_tokens(tokens)?;
+                    if tokens.len() > self.n_ctx {
+                        return Err(ReadError::InputExceedsContext {
+                            n_tokens: tokens.len(),
+                            n_ctx: self.n_ctx,
+                        });
+                    }
+                    // Mirror each piece once it's read, so the mirror is right if a later one fails.
+                    for piece in tokens.chunks(self.batch_capacity.tokens) {
+                        self.read_text_tokens(piece)?;
+                        self.kv_mirror
+                            .append(TokenizerChunk::new_text(piece.to_vec()));
+                    }
                 }
                 TokenizerChunk::Image(embeddings, _) | TokenizerChunk::Audio(embeddings, _) => {
                     self.read_media_embeddings(embeddings.clone())?;
+                    self.kv_mirror.append(chunk);
                 }
             }
-            self.kv_mirror.append(chunk);
         }
 
         Ok(())
@@ -672,13 +687,12 @@ impl<'a> InferenceEngine<'a> {
 
         let decode_span = debug_span!("read media embeddings", n_tokens = n_tokens);
         let decode_guard = decode_span.enter();
-        let n_ctx = self.ctx.n_ctx() as i32;
         self.n_past = embeddings.eval_chunks(
             &mut projection_model.lock().unwrap().ctx,
             &mut self.ctx,
             self.n_past,
             0,
-            n_ctx,
+            self.batch_capacity.tokens as i32,
             true,
         )?;
 
@@ -691,6 +705,7 @@ impl<'a> InferenceEngine<'a> {
         Ok(self)
     }
 
+    /// Read tokens that fit in one batch.
     #[tracing::instrument(level = "trace", skip(self))]
     fn read_text_tokens(&mut self, tokens: &[LlamaToken]) -> Result<&mut Self, ReadError> {
         let n_tokens = tokens.len();
@@ -698,13 +713,6 @@ impl<'a> InferenceEngine<'a> {
 
         // can't read nothing
         debug_assert!(!tokens.is_empty());
-
-        if n_tokens > self.batch_capacity.tokens {
-            return Err(ReadError::InputExceedsContext {
-                n_tokens,
-                n_ctx: self.batch_capacity.tokens,
-            });
-        }
 
         {
             debug!("Populating batch");
@@ -1121,6 +1129,74 @@ mod tests {
         ));
     }
 
+    /// A chat engine with a context of 512 tokens, which reads `n_batch` at a time.
+    /// The microbatch size is fixed, as it affects the scores.
+    fn test_engine(model: &llm::Model, n_batch: u32, n_rs_seq: u32) -> InferenceEngine<'_> {
+        let params = LlamaContextParams::default()
+            .with_n_batch(n_batch)
+            .with_n_ubatch(64)
+            .with_n_rs_seq(n_rs_seq);
+        let ctx = model
+            .language_model
+            .new_context(&llm::LLAMA_BACKEND, params)
+            .unwrap();
+        InferenceEngine::new_raw(
+            &model.language_model,
+            EngineContext::Solo(ctx),
+            None,
+            512,
+            BatchCapacity {
+                tokens: n_batch as usize,
+                sequences: 1,
+            },
+            Tokenizer::new(&model.language_model, None),
+            false,
+        )
+    }
+
+    fn text_chunks(tokens: &[LlamaToken]) -> TokenizerChunks {
+        let mut chunks = TokenizerChunks::new();
+        chunks.append(TokenizerChunk::new_text(tokens.to_vec()));
+        chunks
+    }
+
+    fn max_logit_error(a: &InferenceEngine, b: &InferenceEngine) -> f32 {
+        let logits = a.ctx.logits().iter().zip(b.ctx.logits());
+        logits.map(|(a, b)| (a - b).abs()).fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn reading_a_prompt_in_pieces_changes_nothing() {
+        let model = crate::test_utils::load_test_model();
+        let text = "Once upon a time there was a fox. ".repeat(100);
+        let tokens = model
+            .language_model
+            .vocab()
+            .tokenize(text.as_bytes(), true, false);
+        let prompt = text_chunks(&tokens[..300]);
+
+        let mut whole = test_engine(&model, 512, 0);
+        whole.sync_context(prompt.clone(), None, None).unwrap();
+        let mut pieces = test_engine(&model, 128, 0);
+        pieces.sync_context(prompt, None, None).unwrap();
+
+        assert_eq!(pieces.kv_mirror().n_tokens(), 300);
+        assert_eq!(pieces.kv_mirror().list_ids(), whole.kv_mirror().list_ids());
+        assert_eq!(pieces.ctx.kv_cache_seq_pos_max(0), 299);
+        let error = max_logit_error(&whole, &pieces);
+        assert!(error < 0.001, "max logit error {error}");
+
+        // The limit is the context, not the batch.
+        let error = pieces.read_chunks(text_chunks(&tokens[..513]));
+        assert!(matches!(
+            error,
+            Err(ReadError::InputExceedsContext {
+                n_tokens: 513,
+                n_ctx: 512
+            })
+        ));
+    }
+
     /// A rewind of two tokens on a recurrent model, right after a one-token decode.
     #[test]
     fn recurrent_rewind_after_two_token_decode() {
@@ -1129,30 +1205,11 @@ mod tests {
             return;
         };
         // MTP sets n_rs_seq, which lets recurrent memory roll back a few tokens.
-        let new_engine = || {
-            let params = LlamaContextParams::default().with_n_rs_seq(3);
-            let ctx = model
-                .language_model
-                .new_context(&llm::LLAMA_BACKEND, params)
-                .unwrap();
-            let capacity = BatchCapacity {
-                tokens: 512,
-                sequences: 1,
-            };
-            let tokenizer = Tokenizer::new(&model.language_model, None);
-            InferenceEngine::new_raw(
-                &model.language_model,
-                EngineContext::Solo(ctx),
-                None,
-                capacity,
-                tokenizer,
-                false,
-            )
-        };
+        let new_engine = || test_engine(&model, 512, 3);
         let sync = |engine: &mut InferenceEngine, tokens: &[LlamaToken]| {
-            let mut chunks = TokenizerChunks::new();
-            chunks.append(TokenizerChunk::new_text(tokens.to_vec()));
-            engine.sync_context(chunks, None, None).unwrap();
+            engine
+                .sync_context(text_chunks(tokens), None, None)
+                .unwrap();
         };
 
         let tokens =
@@ -1172,8 +1229,7 @@ mod tests {
         sync(&mut reference, prompt);
         sync(&mut reference, &swapped);
 
-        let logits = engine.ctx.logits().iter().zip(reference.ctx.logits());
-        let error = logits.map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+        let error = max_logit_error(&engine, &reference);
         assert!(error < 0.5, "max logit error {error}");
     }
 }
