@@ -419,14 +419,15 @@ pub struct ChatStats {
 // ---------- MtpConfig ----------
 
 /// Tuning for MTP speculative decoding. Passing one to `RustChat::new`
-/// enables MTP; `null` runs the solo decode path. Requires the model to
+/// enables MTP; `null` only uses it if `"auto"` picked the model and its file
+/// has MTP layers. Requires the model to
 /// have been loaded with a compatible `draft_model_path`.
 #[derive(uniffi::Record, Clone)]
 pub struct MtpConfig {
     /// Maximum draft tokens proposed per speculative step (llama.cpp `n_max`).
-    /// Higher values draft more per decode; returns diminish past ~4–6.
+    /// Higher values help with predictable text but can slow down prose. `0` turns MTP off.
     // Default mirrors core `MtpConfig::default()`.
-    #[uniffi(default = 3)]
+    #[uniffi(default = 1)]
     pub k_max: u32,
     /// Minimum draft-token probability the drafter will propose (llama.cpp
     /// `p_min`). `0.0` accepts all proposals; raise it to skip low-confidence

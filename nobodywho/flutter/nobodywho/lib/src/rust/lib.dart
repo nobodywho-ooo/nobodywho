@@ -965,16 +965,18 @@ sealed class MessageContent with _$MessageContent {
 }
 
 /// Tuning for MTP speculative decoding. Pass one as the `mtp` argument to a
-/// chat constructor to enable MTP; pass null to disable. Requires the model to
+/// chat constructor to enable MTP; null only uses it if `"auto"` picked the model
+/// and its file has MTP layers. Requires the model to
 /// have been loaded with a compatible `draft_model_path`.
 class MtpConfig {
   /// Maximum draft tokens proposed per speculative step (llama.cpp `n_max`).
+  /// `0` turns MTP off.
   final int kMax;
 
   /// Minimum draft-token probability the drafter will propose (llama.cpp `p_min`).
   final double pMin;
 
-  const MtpConfig({this.kMax = 3, this.pMin = 0.0});
+  const MtpConfig({this.kMax = 1, this.pMin = 0.0});
 
   @override
   int get hashCode => kMax.hashCode ^ pMin.hashCode;

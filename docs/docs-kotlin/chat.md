@@ -243,6 +243,8 @@ val chat = Chat.fromPath(
 
 Loading the draft heads adds around 5% to VRAM usage.
 
+Models picked by `"auto"` already use MTP if their file includes MTP layers, drafting one token at a time. Pass `mtp = MtpConfig(kMax = 0u)` to turn it off, or your own `MtpConfig` to tune it.
+
 :::warning
 Benchmark before enabling. MTP can hurt performance on Apple Silicon (Metal) and on high-entropy workloads like creative prose.
 :::

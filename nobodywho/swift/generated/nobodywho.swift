@@ -3827,13 +3827,14 @@ public func FfiConverterTypeContextShiftOptions_lower(_ value: ContextShiftOptio
 
 /**
  * Tuning for MTP speculative decoding. Passing one to `RustChat::new`
- * enables MTP; `null` runs the solo decode path. Requires the model to
+ * enables MTP; `null` only uses it if `"auto"` picked the model and its file
+ * has MTP layers. Requires the model to
  * have been loaded with a compatible `draft_model_path`.
  */
 public struct MtpConfig: Equatable, Hashable {
     /**
      * Maximum draft tokens proposed per speculative step (llama.cpp `n_max`).
-     * Higher values draft more per decode; returns diminish past ~4–6.
+     * Higher values help with predictable text but can slow down prose. `0` turns MTP off.
      */
     public var kMax: UInt32
     /**
@@ -3848,8 +3849,8 @@ public struct MtpConfig: Equatable, Hashable {
     public init(
         /**
          * Maximum draft tokens proposed per speculative step (llama.cpp `n_max`).
-         * Higher values draft more per decode; returns diminish past ~4–6.
-         */kMax: UInt32 = UInt32(3), 
+         * Higher values help with predictable text but can slow down prose. `0` turns MTP off.
+         */kMax: UInt32 = UInt32(1), 
         /**
          * Minimum draft-token probability the drafter will propose (llama.cpp
          * `p_min`). `0.0` accepts all proposals; raise it to skip low-confidence

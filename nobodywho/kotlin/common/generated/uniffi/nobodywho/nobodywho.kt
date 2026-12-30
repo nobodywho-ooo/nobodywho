@@ -7061,15 +7061,16 @@ public object FfiConverterTypeContextShiftOptions: FfiConverterRustBuffer<Contex
 
 /**
  * Tuning for MTP speculative decoding. Passing one to `RustChat::new`
- * enables MTP; `null` runs the solo decode path. Requires the model to
+ * enables MTP; `null` only uses it if `"auto"` picked the model and its file
+ * has MTP layers. Requires the model to
  * have been loaded with a compatible `draft_model_path`.
  */
 data class MtpConfig (
     /**
      * Maximum draft tokens proposed per speculative step (llama.cpp `n_max`).
-     * Higher values draft more per decode; returns diminish past ~4–6.
+     * Higher values help with predictable text but can slow down prose. `0` turns MTP off.
      */
-    var `kMax`: kotlin.UInt = 3u 
+    var `kMax`: kotlin.UInt = 1u 
     , 
     /**
      * Minimum draft-token probability the drafter will propose (llama.cpp

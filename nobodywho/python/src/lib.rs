@@ -2364,7 +2364,8 @@ impl CrossEncoderAsync {
 }
 
 /// Tuning for MTP speculative decoding. Pass an instance as the `mtp`
-/// argument to `Chat`/`ChatAsync` to enable MTP; leave it `None` to disable.
+/// argument to `Chat`/`ChatAsync` to enable MTP, or to turn it off with `k_max=0`.
+/// `None` only uses MTP if `"auto"` picked the model and its file has MTP layers.
 /// Requires the `Model` to have been loaded with a compatible `draft_model_path`.
 // `from_py_object` opts into the `FromPyObject` derive so `MtpConfig` can be
 // accepted by value as the `mtp` argument. pyo3 0.28 made this opt-in for
@@ -2385,10 +2386,10 @@ impl MtpConfig {
     /// Create an MTP config. Defaults mirror core `MtpConfig::default()`.
     ///
     /// Args:
-    ///     k_max: Max draft tokens proposed per speculative step. Defaults to 3.
+    ///     k_max: Max draft tokens proposed per speculative step. 0 turns MTP off. Defaults to 1.
     ///     p_min: Minimum draft-token probability accepted. Defaults to 0.0.
     #[new]
-    #[pyo3(signature = (k_max = 3, p_min = 0.0))]
+    #[pyo3(signature = (k_max = 1, p_min = 0.0))]
     fn new(k_max: u32, p_min: f32) -> Self {
         Self { k_max, p_min }
     }

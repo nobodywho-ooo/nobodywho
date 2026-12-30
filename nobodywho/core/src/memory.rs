@@ -216,6 +216,13 @@ fn gguf_u32(ctx: &llama_cpp_2::gguf::GgufContext, key_suffix: &str) -> Option<u3
         .map(|i| ctx.val_u32(i))
 }
 
+/// Whether the model file has MTP layers of its own, like Qwen3.5's.
+pub(crate) fn has_mtp_layers(path: &Path) -> bool {
+    llama_cpp_2::gguf::GgufContext::from_file(path)
+        .and_then(|ctx| gguf_u32(&ctx, ".nextn_predict_layers"))
+        .is_some_and(|n_layers| n_layers > 0)
+}
+
 fn read_gguf_model_info(path: &Path) -> Option<GgufModelInfo> {
     let ctx = llama_cpp_2::gguf::GgufContext::from_file(path)?;
     let file_size = std::fs::metadata(path).ok()?.len();
