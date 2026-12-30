@@ -1,3 +1,4 @@
+import json
 import os
 
 import nobodywho
@@ -136,6 +137,32 @@ def test_tool_calling(chat):
     assert len(tool_responses) == 1
     assert tool_responses[0]["name"] == "sparklify"
     assert tool_responses[0]["content"] == "✨JULEMAND✨"
+
+
+def test_saved_tool_history_can_be_restored(chat):
+    history = [
+        {"role": "user", "content": "Sparklify 'julemand'"},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "sparklify",
+                        "arguments": {"text": "julemand"},
+                    },
+                }
+            ],
+        },
+        {
+            "role": "tool",
+            "name": "sparklify",
+            "content": "✨JULEMAND✨",
+        },
+    ]
+    chat.set_chat_history(json.loads(json.dumps(history)))
+    assert chat.get_chat_history() == history
 
 
 def test_tool_bad_parameters():

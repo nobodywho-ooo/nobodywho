@@ -190,9 +190,37 @@ impl Serialize for Tool {
 
 /// A tool call extracted from LLM output.
 #[derive(Debug, Deserialize, Clone, PartialEq)]
+#[serde(from = "ToolCallShape")]
 pub struct ToolCall {
     pub name: String,
     pub arguments: serde_json::Value,
+}
+
+/// The shapes a call can be read from: the one it serializes to, or flat.
+#[derive(Deserialize)]
+#[serde(
+    untagged,
+    expecting = r#"invalid tool call: expected {"function": {"name": "...", "arguments": {...}}} or {"name": "...", "arguments": {...}}"#
+)]
+enum ToolCallShape {
+    Nested { function: FunctionCall },
+    Flat(FunctionCall),
+}
+
+#[derive(Deserialize)]
+struct FunctionCall {
+    name: String,
+    arguments: serde_json::Value,
+}
+
+impl From<ToolCallShape> for ToolCall {
+    fn from(shape: ToolCallShape) -> Self {
+        let (ToolCallShape::Nested { function } | ToolCallShape::Flat(function)) = shape;
+        Self {
+            name: function.name,
+            arguments: function.arguments,
+        }
+    }
 }
 
 // Serialize tools according to https://huggingface.co/blog/unified-tool-use
@@ -261,5 +289,29 @@ mod tests {
                 }
             })
         );
+    }
+
+    #[test]
+    fn tool_calls_read_back_from_either_shape() {
+        let call = ToolCall {
+            name: "test_tool".to_string(),
+            arguments: json!({"arg": "value"}),
+        };
+        let nested = serde_json::to_value(&call).unwrap();
+        let flat = json!({"name": "test_tool", "arguments": {"arg": "value"}});
+        for shape in [nested, flat] {
+            assert_eq!(serde_json::from_value::<ToolCall>(shape).unwrap(), call);
+        }
+    }
+
+    #[test]
+    fn an_unreadable_tool_call_says_what_was_expected() {
+        for shape in [
+            json!({"function": {"arguments": {}}}),
+            json!({"name": "test_tool"}),
+        ] {
+            let error = serde_json::from_value::<ToolCall>(shape).unwrap_err();
+            assert!(error.to_string().contains("expected"), "{error}");
+        }
     }
 }
