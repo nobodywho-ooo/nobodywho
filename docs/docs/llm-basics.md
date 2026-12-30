@@ -96,7 +96,7 @@ NobodyWho supports the **MTP** (Multi-Token Prediction) flavour used by Gemma 4:
 
 MTP only saves time when the drafts are accepted, so the gain depends on how predictable the output is. Expect the largest speedup on structured/deterministic output (code, JSON, math, tool calls). On high-entropy output like creative prose few drafts are accepted, but every step still pays to draft and verify them, so MTP can end up slower than generating without it.
 MTP is also highly hardware-dependent — you will get the most out of it when memory bandwidth is the biggest bottleneck during generation. On Apple Silicon (Metal) the speedup might not be very big and you might even get worse performance. For this reason it is important to be mindful about both your hardware and your use case: benchmark it on your own hardware and workload before enabling it.
-Enabling MTP adds around 5% to VRAM usage. It is off by default.
+Enabling MTP adds around 5% to VRAM usage. It is off by default, except for models picked by `"auto"` whose file includes MTP layers.
 
 ## Tools
 

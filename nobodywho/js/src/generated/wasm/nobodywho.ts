@@ -859,13 +859,14 @@ const FfiConverterTypeContextShiftOptions = (() => {
 
 /**
  * Tuning for MTP speculative decoding. Passing one to `RustChat::new`
- * enables MTP; `null` runs the solo decode path. Requires the model to
+ * enables MTP; `null` only uses it if `"auto"` picked the model and its file
+ * has MTP layers. Requires the model to
  * have been loaded with a compatible `draft_model_path`.
  */
 export type MtpConfig = {
   /**
    * Maximum draft tokens proposed per speculative step (llama.cpp `n_max`).
-   * Higher values draft more per decode; returns diminish past ~4–6.
+   * Higher values help with predictable text but can slow down prose. `0` turns MTP off.
    */
   kMax: number;
   /**
@@ -881,7 +882,7 @@ export type MtpConfig = {
  */
 export const MtpConfig = (() => {
   const defaults = () => ({
-    kMax: 3,
+    kMax: 1,
     pMin: 0.0,
   });
   const create = (() => {

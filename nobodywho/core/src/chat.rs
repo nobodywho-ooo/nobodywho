@@ -365,14 +365,15 @@ impl Options {
 /// Tuning for MTP speculative decoding.
 ///
 /// Attaching one to a chat (via [`ChatBuilder::with_mtp`] or
-/// [`ChatConfig::mtp`]) is what *enables* MTP — `None` runs the solo decode
-/// path. Requires the [`llm::Model`] to have been loaded with a compatible
-/// `draft_model_path`, otherwise worker construction fails with
+/// [`ChatConfig::mtp`]) is what *enables* MTP. Without one, only chats with a
+/// model that `"auto"` picked, and whose file has MTP layers, use it. Requires the
+/// [`llm::Model`] to have been loaded with a compatible `draft_model_path`,
+/// otherwise worker construction fails with
 /// `InitWorkerError::MtpDraftModelNotLoaded`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MtpConfig {
     /// Maximum draft tokens proposed per speculative step (llama.cpp `n_max`).
-    /// Higher values draft more per decode; returns diminish past ~4–6.
+    /// Higher values help with predictable text but can slow down prose. `0` turns MTP off.
     pub k_max: u32,
     /// Minimum draft-token probability the drafter will propose (llama.cpp
     /// `p_min`). `0.0` accepts all proposals; raise it to skip low-confidence
@@ -382,10 +383,10 @@ pub struct MtpConfig {
 
 impl Default for MtpConfig {
     fn default() -> Self {
-        // Mirrors llama.cpp's MtpSpeculativeParams::default() (n_max=3, p_min=0.0).
+        // Longer drafts (llama.cpp defaults to 3) slowed down prose on a Linux laptop.
         // Binding-side field defaults must mirror these exact values.
         Self {
-            k_max: 3,
+            k_max: 1,
             p_min: 0.0,
         }
     }
@@ -475,7 +476,8 @@ pub struct ChatConfig {
     /// Sampler configuration for inference.
     pub sampler_config: Option<SamplerConfig>,
     /// MTP speculative decoding config. `Some(..)` enables MTP with the given
-    /// tuning; `None` (the default) runs the solo decode path. Requires the
+    /// tuning, or turns it off if its `k_max` is 0. `None` (the default) only uses MTP
+    /// if `"auto"` picked the model and its file has MTP layers. Requires the
     /// [`llm::Model`] to have been loaded with a compatible `draft_model_path`
     /// (see `llm::get_model`) — otherwise worker construction fails with
     /// `InitWorkerError::MtpDraftModelNotLoaded`.
@@ -1544,14 +1546,24 @@ impl Chat {
                 model_output.resolved_format(),
             )?;
 
-            let engine = InferenceEngine::new(
-                model,
-                config.n_ctx,
-                false,
-                config.mtp,
-                config.n_threads,
-                LlamaPoolingType::None,
-            )?;
+            let new_engine = |mtp| {
+                InferenceEngine::new(
+                    model,
+                    config.n_ctx,
+                    false,
+                    mtp,
+                    config.n_threads,
+                    LlamaPoolingType::None,
+                )
+            };
+            let engine = match (config.mtp, model.default_mtp) {
+                // Nobody asked for the default, so it must not make a chat fail.
+                (None, Some(mtp)) => new_engine(Some(mtp)).or_else(|e| {
+                    warn!(error = %e, "Could not start MTP; continuing without it");
+                    new_engine(None)
+                }),
+                (mtp, _) => new_engine(mtp.filter(|mtp| mtp.k_max > 0)),
+            }?;
 
             Ok::<_, InitWorkerError>(ChatContext {
                 engine,
@@ -3003,6 +3015,54 @@ mod tests {
         assert!(resp.contains("Yes"));
 
         Ok(())
+    }
+
+    /// Whether a chat with this `mtp` config runs MTP, on a model with this `default_mtp`.
+    fn uses_mtp(
+        model: &mut Arc<llm::Model>,
+        default_mtp: Option<MtpConfig>,
+        mtp: Option<MtpConfig>,
+    ) -> Result<bool, InitWorkerError> {
+        Arc::get_mut(model).unwrap().default_mtp = default_mtp;
+        let config = ChatConfig {
+            n_ctx: 512,
+            mtp,
+            ..Default::default()
+        };
+        let chat = Chat::new(model.clone(), config)?;
+        Ok(matches!(
+            chat.engine().ctx,
+            crate::inference::EngineContext::Speculative(_)
+        ))
+    }
+
+    #[test]
+    fn a_chat_overrides_the_models_default_mtp() {
+        let Some(mut model) = test_utils::load_mtp_models() else {
+            return;
+        };
+        let auto = Some(MtpConfig::default());
+        let off = Some(MtpConfig {
+            k_max: 0,
+            ..Default::default()
+        });
+        let own = Some(MtpConfig::default());
+        assert!(!uses_mtp(&mut model, None, None).unwrap());
+        assert!(uses_mtp(&mut model, None, own).unwrap());
+        assert!(uses_mtp(&mut model, auto, None).unwrap());
+        assert!(!uses_mtp(&mut model, auto, off).unwrap());
+    }
+
+    /// Without a draft model MTP can't start, which should only be an error if it was asked for.
+    #[test]
+    fn default_mtp_does_not_make_a_chat_fail() {
+        let mut model = test_utils::load_test_model();
+        let auto = Some(MtpConfig::default());
+        assert!(!uses_mtp(&mut model, auto, None).unwrap());
+        assert!(matches!(
+            uses_mtp(&mut model, auto, Some(MtpConfig::default())),
+            Err(InitWorkerError::MtpDraftModelNotLoaded)
+        ));
     }
 
     /// Every drafted token needs scores from the main context, so its output limit has to follow
@@ -5255,6 +5315,7 @@ mod tests {
             return;
         };
         // Qwen3.5 keeps its MTP head in the same file.
+        assert!(crate::memory::has_mtp_layers(path.as_ref()));
         let model = Arc::new(llm::get_model(&path, true, None, Some(&path), None).unwrap());
         let config = ChatConfig {
             mtp: Some(MtpConfig::default()),

@@ -1213,15 +1213,16 @@ class Model:
 class MtpConfig:
     """
     Tuning for MTP speculative decoding. Pass an instance as the `mtp`
-    argument to `Chat`/`ChatAsync` to enable MTP; leave it `None` to disable.
+    argument to `Chat`/`ChatAsync` to enable MTP, or to turn it off with `k_max=0`.
+    `None` only uses MTP if `"auto"` picked the model and its file has MTP layers.
     Requires the `Model` to have been loaded with a compatible `draft_model_path`.
     """
-    def __new__(cls, /, k_max: int = 3, p_min: float = 0.0) -> MtpConfig:
+    def __new__(cls, /, k_max: int = 1, p_min: float = 0.0) -> MtpConfig:
         """
         Create an MTP config. Defaults mirror core `MtpConfig::default()`.
 
         Args:
-            k_max: Max draft tokens proposed per speculative step. Defaults to 3.
+            k_max: Max draft tokens proposed per speculative step. 0 turns MTP off. Defaults to 1.
             p_min: Minimum draft-token probability accepted. Defaults to 0.0.
         """
     @property

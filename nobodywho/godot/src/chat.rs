@@ -58,8 +58,9 @@ impl NobodyWhoChat {
     /// - `"template_variables"` (Dictionary String->bool): chat-template vars.
     /// - `"tools"` (Array of NobodyWhoTool): tools the model can call.
     /// - `"mtp"` (bool or Dictionary): enable MTP speculative decoding.
+    ///   Omitted, only some models picked by `"auto"` use it; `false` turns it off.
     ///   `true` uses the core drafter defaults; a Dictionary tunes them with
-    ///   optional `"k_max"` (int, default 3) and `"p_min"` (float in [0, 1],
+    ///   optional `"k_max"` (int, default 1) and `"p_min"` (float in [0, 1],
     ///   default 0.0). Requires the model to have been loaded with a
     ///   `"draft_path"`, or `create` fails.
     /// - `"context_shift"` (bool or Dictionary): how old turns are forgotten
@@ -618,13 +619,18 @@ impl NobodyWhoChat {
 
     /// Parse the optional `"mtp"` config value: `true` enables MTP with the
     /// core's default drafter tuning; a Dictionary tunes it with optional
-    /// `"k_max"` and `"p_min"`; `false`/omitted keeps the solo decode path.
+    /// `"k_max"` and `"p_min"`; `false` turns it off, and omitted leaves it to the core,
+    /// which uses it for models that `"auto"` picked and whose file has MTP layers.
     fn parse_mtp(config: &VarDictionary) -> Result<Option<nobodywho::chat::MtpConfig>, String> {
         let Some(value) = config.get("mtp") else {
             return Ok(None);
         };
         if let Ok(enabled) = value.try_to::<bool>() {
-            return Ok(enabled.then(nobodywho::chat::MtpConfig::default));
+            let mut mtp = nobodywho::chat::MtpConfig::default();
+            if !enabled {
+                mtp.k_max = 0;
+            }
+            return Ok(Some(mtp));
         }
         if let Ok(tuning) = value.try_to::<VarDictionary>() {
             validate_config_keys(&tuning, &["k_max", "p_min"])?;

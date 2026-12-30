@@ -316,6 +316,9 @@ accepted with:
 print("MTP acceptance rate: %s" % str(await chat.mtp_acceptance_rate()))
 ```
 
+Models picked by `"auto"` already use MTP if their file includes MTP layers, drafting one token at a
+time. Set `"mtp": false` to turn it off, or tune it with a Dictionary.
+
 :::warning
 Benchmark before enabling. MTP can hurt performance on Apple Silicon (Metal) and on high-entropy
 workloads like creative prose.

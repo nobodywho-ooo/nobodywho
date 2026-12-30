@@ -1,3 +1,4 @@
+use crate::chat::MtpConfig;
 use crate::errors::LoadModelError;
 use crate::huggingface::{download_gguf, parse_model_path};
 use crate::memory;
@@ -37,6 +38,8 @@ pub struct Model {
     pub(crate) language_model: LlamaModel,
     pub(crate) projection_model: Option<Mutex<ProjectionModel>>,
     pub(crate) draft_model: Option<DraftModel>,
+    /// MTP for chats that don't configure it themselves. Only set for models `"auto"` picked.
+    pub(crate) default_mtp: Option<MtpConfig>,
     /// Layers offloaded to the GPU, counting the output layer as llama.cpp does. llama.cpp
     /// can't report this after loading, so we keep the value we gave it.
     // FIXME(jonathan): replace with the value from llama.cpp
@@ -155,8 +158,16 @@ pub fn get_model_cancellable(
         ));
     }
 
+    if model_path == "auto" && draft_model_path.is_some() {
+        return Err(LoadModelError::InvalidModel(
+            "Automatic model selection does not support draft models; pass an explicit model path"
+                .to_string(),
+        ));
+    }
+
     let source = model_path.to_owned();
     let use_gpu = use_gpu_if_available && has_gpu_backend();
+    let is_auto = model_path == "auto";
     let model_path = model_selection::resolve_model_path(model_path, use_gpu)?;
     let model_progress = progress
         .clone()
@@ -194,6 +205,15 @@ pub fn get_model_cancellable(
             )?)
         }
         None => None,
+    };
+
+    // Use the MTP layers in the file "auto" picked, if any. As when a user asks for bundled
+    // layers, the model file is then its own draft.
+    let auto_mtp = is_auto && memory::has_mtp_layers(&real_model_path);
+    let real_draft_model_path = if auto_mtp {
+        Some(real_model_path.clone())
+    } else {
+        real_draft_model_path
     };
 
     // llama.cpp skips bundled MTP layers unless asked, so load them with the target instead of twice.
@@ -333,6 +353,7 @@ pub fn get_model_cancellable(
         language_model,
         projection_model,
         draft_model,
+        default_mtp: auto_mtp.then(MtpConfig::default),
         gpu_layers,
     })
 }
@@ -379,6 +400,12 @@ mod tests {
     #[test]
     fn rejects_projection_model_with_auto_selection() {
         let result = get_model("auto", true, Some("projection.gguf"), None, None);
+        assert!(matches!(result, Err(LoadModelError::InvalidModel(_))));
+    }
+
+    #[test]
+    fn rejects_draft_model_with_auto_selection() {
+        let result = get_model("auto", true, None, Some("draft.gguf"), None);
         assert!(matches!(result, Err(LoadModelError::InvalidModel(_))));
     }
 

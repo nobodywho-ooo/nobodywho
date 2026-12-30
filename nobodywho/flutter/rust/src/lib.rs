@@ -1468,13 +1468,15 @@ fn dart_function_type_to_json_schema(
 // - cross encoder
 
 /// Tuning for MTP speculative decoding. Pass one as the `mtp` argument to a
-/// chat constructor to enable MTP; pass null to disable. Requires the model to
+/// chat constructor to enable MTP; null only uses it if `"auto"` picked the model
+/// and its file has MTP layers. Requires the model to
 /// have been loaded with a compatible `draft_model_path`.
 #[flutter_rust_bridge::frb]
 pub struct MtpConfig {
     /// Maximum draft tokens proposed per speculative step (llama.cpp `n_max`).
+    /// `0` turns MTP off.
     // Default mirrors core `MtpConfig::default()`.
-    #[frb(default = 3)]
+    #[frb(default = 1)]
     pub k_max: u32,
     /// Minimum draft-token probability the drafter will propose (llama.cpp `p_min`).
     // Default mirrors core `MtpConfig::default()`.
