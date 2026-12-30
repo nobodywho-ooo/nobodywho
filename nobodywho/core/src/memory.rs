@@ -235,6 +235,10 @@ fn read_gguf_model_info(path: &Path) -> Option<GgufModelInfo> {
 /// exists, so we size for the default chat context (`ChatConfig::n_ctx`).
 pub(crate) const FIT_N_CTX: u32 = 4096;
 
+/// Most tokens a chat context decodes at once; it reads longer prompts in pieces. llama.cpp's
+/// default. With bundled MTP, a buffer on the GPU grows with this.
+pub(crate) const CHAT_N_BATCH: u32 = 2048;
+
 /// Microbatch size of a chat context; projection models need bigger ones for images.
 fn n_ubatch(has_projection_model: bool) -> u32 {
     if has_projection_model { 2048 } else { 512 }
@@ -265,7 +269,7 @@ fn uncounted_mtp_bytes(draft_path: &Path, bundled: bool) -> Option<usize> {
         // The draft layers read the main model's internal output, `n_embd` numbers per token.
         let ctx = llama_cpp_2::gguf::GgufContext::from_file(draft_path)?;
         let n_embd = gguf_u32(&ctx, ".embedding_length")? as usize;
-        Some(n_embd * (FIT_N_CTX as usize + 1) * size_of::<f32>())
+        Some(n_embd * (CHAT_N_BATCH as usize + 1) * size_of::<f32>())
     } else {
         // The fit can't measure a draft model in its own file (Gemma 4), so count the whole file.
         Some(std::fs::metadata(draft_path).ok()?.len() as usize)
@@ -318,7 +322,7 @@ pub(crate) fn fit_gpu_offload(
     let mut cparams = LlamaContextParams::default()
         .with_swa_full(false)
         .with_n_ctx(std::num::NonZero::new(FIT_N_CTX))
-        .with_n_batch(FIT_N_CTX)
+        .with_n_batch(CHAT_N_BATCH)
         .with_n_ubatch(n_ubatch)
         .with_n_rs_seq(mtp.as_ref().map_or(0, |mtp| mtp.k_max))
         .with_n_outputs_max(chat_outputs_max(mtp.as_ref()));
@@ -326,7 +330,7 @@ pub(crate) fn fit_gpu_offload(
     let mut draft_params = LlamaModelParams::default().with_load_mtp(true);
     let mut draft_cparams = LlamaContextParams::default()
         .with_n_ctx(std::num::NonZero::new(FIT_N_CTX))
-        .with_n_batch(FIT_N_CTX)
+        .with_n_batch(CHAT_N_BATCH)
         .with_n_ubatch(n_ubatch)
         .with_context_type(LlamaContextType::Mtp)
         .with_n_rs_seq(0)
@@ -509,14 +513,14 @@ pub(crate) fn plan_context(
 
     // An MTP draft context has a compute buffer of its own. Bundled MTP layers (Qwen3.5) also
     // keep a KV cache of their own, while a separate draft (Gemma 4) shares the target's.
-    // Bundled layers also read the main model's internal output: `n_embd` f32s per context token.
-    let (draft_embd, draft_kv_layers, draft_input_per_token) =
+    // Bundled layers also read the main model's internal output: `n_embd` f32s per batch token.
+    let (draft_embd, draft_kv_layers, draft_input_bytes) =
         match model.draft_model.as_ref().filter(|_| mtp) {
             None => (0, 0, 0),
             Some(crate::llm::DraftModel::Bundled) => (
                 lm.n_embd(),
                 arch_u32("nextn_predict_layers").unwrap_or(1),
-                lm.n_embd() as u64 * 4,
+                lm.n_embd() as u64 * 4 * n_ctx.min(CHAT_N_BATCH) as u64,
             ),
             Some(crate::llm::DraftModel::Separate(draft)) => (draft.n_embd(), 0, 0),
         };
@@ -537,12 +541,12 @@ pub(crate) fn plan_context(
         let layer_bytes = lm.size() as f64 / n_layer.max(1) as f64;
         let margin = memory.vram.as_ref().map_or(0, |_| CONTEXT_MARGIN_BYTES);
         let output_layer_bytes = (
-            margin as f64
+            (margin + draft_input_bytes) as f64
                 + (lm.n_embd() + draft_embd) as f64 * 16.0 * 4.0 * n_ubatch as f64
                 + layer_bytes / 2.0,
             n_contexts * n_ubatch as f64 * 2.0 * 1.25
                 + kv_per_layer as f64 / 2.0
-                + (draft_kv_layers as u64 * kv_per_layer + draft_input_per_token) as f64,
+                + (draft_kv_layers as u64 * kv_per_layer) as f64,
         );
         let (max_n_ctx, needed, free) = memory.fit_context(
             model.gpu_layers,
