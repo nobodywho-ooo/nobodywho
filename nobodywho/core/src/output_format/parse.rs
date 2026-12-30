@@ -151,7 +151,11 @@ impl<'a> Parser<'a> {
                 };
                 match (call.remove(name_key), call.remove(arguments_key)) {
                     (Some(Value::String(name)), Some(arguments @ Value::Object(_))) => {
-                        Ok(ToolCall { name, arguments })
+                        Ok(ToolCall {
+                            id: None,
+                            name,
+                            arguments,
+                        })
                     }
                     _ => Err(at),
                 }
@@ -207,6 +211,7 @@ impl<'a> Parser<'a> {
         };
         self.eat(syntax.after_args)?;
         Ok(ToolCall {
+            id: None,
             name: name.to_string(),
             arguments,
         })

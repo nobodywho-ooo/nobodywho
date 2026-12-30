@@ -946,6 +946,9 @@ sealed class Message with _$Message {
   const factory Message.tool({
     required String name,
     required MessageContent content,
+
+    /// The id of the tool call this answers, if it had one.
+    String? toolCallId,
   }) = Message_Tool;
 }
 
@@ -1000,19 +1003,22 @@ sealed class ShiftTarget with _$ShiftTarget {
 }
 
 class ToolCall {
+  /// Ties the call to its result. Always set on the calls the model makes.
+  final String? id;
   final String name;
   final Object? arguments;
 
-  const ToolCall({required this.name, required this.arguments});
+  const ToolCall({this.id, required this.name, required this.arguments});
 
   @override
-  int get hashCode => name.hashCode ^ arguments.hashCode;
+  int get hashCode => id.hashCode ^ name.hashCode ^ arguments.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is ToolCall &&
           runtimeType == other.runtimeType &&
+          id == other.id &&
           name == other.name &&
           arguments == other.arguments;
 }

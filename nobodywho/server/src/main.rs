@@ -471,6 +471,7 @@ fn convert_messages(messages: Vec<RequestMessage>) -> Result<Vec<Message>, (Stat
                             return Err(format!("duplicate tool call ID: {}", call.id));
                         }
                         Ok(ToolCall {
+                            id: Some(call.id),
                             name: call.function.name,
                             arguments,
                         })
@@ -507,6 +508,7 @@ fn convert_messages(messages: Vec<RequestMessage>) -> Result<Vec<Message>, (Stat
                 converted.push(Message::new_tool(
                     expected_name.clone(),
                     content.into_text().map_err(bad_request)?,
+                    Some(tool_call_id),
                 ));
             }
         }
@@ -855,7 +857,7 @@ fn response_tool_calls(tool_calls: &[ToolCall], response_id: &str) -> Vec<Value>
         .map(|(index, call)| {
             json!({
                 "index": index,
-                "id": format!("call-{response_id}-{index}"),
+                "id": call.id.clone().unwrap_or_else(|| format!("call-{response_id}-{index}")),
                 "type": "function",
                 "function": {
                     "name": call.name,
@@ -1029,7 +1031,13 @@ mod tests {
         let converted = convert_messages(messages).unwrap();
         assert!(matches!(
             converted.last(),
-            Some(Message::Tool { name, .. }) if name == "weather"
+            Some(Message::Tool { name, tool_call_id, .. })
+                if name == "weather" && tool_call_id.as_deref() == Some("call-1")
+        ));
+        assert!(matches!(
+            &converted[1],
+            Message::Assistant { tool_calls: Some(calls), .. }
+                if calls[0].id.as_deref() == Some("call-1")
         ));
     }
 
@@ -1156,11 +1164,13 @@ mod tests {
     fn returns_openai_tool_calls() {
         let calls = response_tool_calls(
             &[ToolCall {
+                id: Some("abc123XYZ".into()),
                 name: "weather".into(),
                 arguments: json!({"city": "Copenhagen"}),
             }],
             "chatcmpl-1",
         );
+        assert_eq!(calls[0]["id"], "abc123XYZ");
         assert_eq!(calls[0]["function"]["name"], "weather");
         assert_eq!(
             calls[0]["function"]["arguments"],

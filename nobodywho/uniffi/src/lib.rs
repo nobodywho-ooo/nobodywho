@@ -141,6 +141,9 @@ pub struct ToolParameter {
 pub struct ToolCall {
     pub name: String,
     pub arguments_json: String,
+    /// Ties the call to its result. Always set on the calls the model makes.
+    #[uniffi(default = None)]
+    pub id: Option<String>,
 }
 
 #[derive(uniffi::Enum, Clone)]
@@ -158,6 +161,9 @@ pub enum Message {
     Tool {
         name: String,
         content: MessageContent,
+        /// The id of the tool call this answers, if it had one.
+        #[uniffi(default = None)]
+        tool_call_id: Option<String>,
     },
 }
 
@@ -208,6 +214,7 @@ fn core_message_to_uniffi(m: &nobodywho::chat::Message) -> Message {
                     .map(|tc| ToolCall {
                         name: tc.name.clone(),
                         arguments_json: tc.arguments.to_string(),
+                        id: tc.id.clone(),
                     })
                     .collect()
             }),
@@ -215,9 +222,14 @@ fn core_message_to_uniffi(m: &nobodywho::chat::Message) -> Message {
         nobodywho::chat::Message::System { content } => Message::System {
             content: core_content_to_uniffi(content),
         },
-        nobodywho::chat::Message::Tool { name, content } => Message::Tool {
+        nobodywho::chat::Message::Tool {
+            name,
+            content,
+            tool_call_id,
+        } => Message::Tool {
             name: name.clone(),
             content: core_content_to_uniffi(content),
+            tool_call_id: tool_call_id.clone(),
         },
     }
 }
@@ -263,6 +275,7 @@ fn uniffi_message_to_core(m: &Message) -> Result<nobodywho::chat::Message, Nobod
                             let args: serde_json::Value = serde_json::from_str(&tc.arguments_json)
                                 .map_err(|e| format!("Invalid tool call arguments JSON: {e}"))?;
                             Ok(nobodywho::tool_calling::ToolCall {
+                                id: tc.id.clone(),
                                 name: tc.name.clone(),
                                 arguments: args,
                             })
@@ -278,9 +291,14 @@ fn uniffi_message_to_core(m: &Message) -> Result<nobodywho::chat::Message, Nobod
         Message::System { content } => Ok(nobodywho::chat::Message::System {
             content: uniffi_content_to_core(content)?,
         }),
-        Message::Tool { name, content } => Ok(nobodywho::chat::Message::Tool {
+        Message::Tool {
+            name,
+            content,
+            tool_call_id,
+        } => Ok(nobodywho::chat::Message::Tool {
             name: name.clone(),
             content: uniffi_content_to_core(content)?,
+            tool_call_id: tool_call_id.clone(),
         }),
     }
 }

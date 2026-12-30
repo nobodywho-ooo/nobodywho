@@ -79,6 +79,9 @@ pub enum Message {
     Tool {
         name: String,
         content: MessageContent,
+        /// The id of the [`ToolCall`] this answers, if it had one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tool_call_id: Option<String>,
     },
 }
 
@@ -161,10 +164,15 @@ impl Message {
         }
     }
 
-    pub fn new_tool(name: String, content: impl Into<MessageContent>) -> Self {
+    pub fn new_tool(
+        name: String,
+        content: impl Into<MessageContent>,
+        tool_call_id: Option<String>,
+    ) -> Self {
         Self::Tool {
             name,
             content: content.into(),
+            tool_call_id,
         }
     }
 
@@ -278,8 +286,13 @@ impl History {
         });
     }
 
-    pub fn push_tool_response(&mut self, name: String, content: impl Into<MessageContent>) {
-        self.0.push(Message::new_tool(name, content));
+    pub fn push_tool_response(
+        &mut self,
+        name: String,
+        content: impl Into<MessageContent>,
+        tool_call_id: Option<String>,
+    ) {
+        self.0.push(Message::new_tool(name, content, tool_call_id));
     }
 
     /// The one role that can break the invariant, so the one push that can fail.
@@ -1612,8 +1625,9 @@ impl Chat {
         self.messages.push_tool_calls(content, tool_calls);
     }
 
-    pub fn add_tool_resp(&mut self, name: String, content: String) {
-        self.messages.push_tool_response(name, content);
+    pub fn add_tool_resp(&mut self, name: String, content: String, tool_call_id: Option<String>) {
+        self.messages
+            .push_tool_response(name, content, tool_call_id);
     }
 
     /// Compare tokens from a template-rendered chat history with the tokens in the LLM's context,
@@ -1816,7 +1830,7 @@ impl Chat {
                 "Model triggered tool call for invalid tool name:",
             );
             let errmsg = format!("ERROR - Invalid tool name: {}", call.name);
-            self.add_tool_resp(call.name, errmsg);
+            self.add_tool_resp(call.name, errmsg, call.id);
             return;
         };
 
@@ -1824,7 +1838,7 @@ impl Chat {
         let response = (tool.function)(call.arguments);
         debug!(%call.name, %response, "Tool call result:");
 
-        self.add_tool_resp(call.name, response);
+        self.add_tool_resp(call.name, response, call.id);
     }
 
     /// Answer a full message list, which replaces the chat history.
@@ -2185,7 +2199,11 @@ impl ResponseGenerator {
 
                     let response = GeneratedResponse {
                         content: generation.written,
-                        tool_calls: generation.calls,
+                        tool_calls: generation
+                            .calls
+                            .into_iter()
+                            .map(ToolCall::with_new_id)
+                            .collect(),
                         prompt_tokens: self.prompt_tokens,
                         completion_tokens,
                         hit_token_limit,
@@ -3396,6 +3414,7 @@ mod tests {
         worker.add_tool_calls(
             preamble,
             vec![ToolCall {
+                id: None,
                 name: "get_current_temperature".into(),
                 arguments: serde_json::json!({"location": "Copenhagen"}),
             }],
@@ -3776,11 +3795,12 @@ mod tests {
                 worker.add_tool_calls(
                     "",
                     vec![ToolCall {
+                        id: None,
                         name: "get_current_temperature".into(),
                         arguments: serde_json::json!({"location": "Copenhagen"}),
                     }],
                 );
-                worker.add_tool_resp("get_current_temperature".into(), "13.37°C".into());
+                worker.add_tool_resp("get_current_temperature".into(), "13.37°C".into(), None);
                 worker.add_assistant_message(format!(
                     "The temperature is 13.37°C and {} * {} = {}.",
                     i,
@@ -4548,6 +4568,24 @@ mod tests {
             history.iter().any(Message::has_tool_calls) && history.iter().any(Message::is_tool),
             "the tool exchange should be part of the history: {history:?}"
         );
+
+        let call_ids: Vec<_> = history
+            .iter()
+            .filter_map(|message| match message {
+                Message::Assistant { tool_calls, .. } => tool_calls.as_ref(),
+                _ => None,
+            })
+            .flatten()
+            .map(|call| call.id.clone().expect("the model's calls get ids"))
+            .collect();
+        let result_ids: Vec<_> = history
+            .iter()
+            .filter_map(|message| match message {
+                Message::Tool { tool_call_id, .. } => tool_call_id.clone(),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(call_ids, result_ids, "each result should name its call");
     }
 
     /// `apply_options` applies the sampler and the tools together, so a tool set
@@ -5041,7 +5079,7 @@ mod tests {
         };
         let mut messages = History::new(vec![
             user("Take a screenshot."),
-            Message::new_tool("screenshot".to_string(), screenshot()),
+            Message::new_tool("screenshot".to_string(), screenshot(), None),
         ])?;
 
         worker.reload_media(&mut messages)?;

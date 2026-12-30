@@ -50,6 +50,8 @@ pub enum Message {
     Tool {
         name: String,
         content: MessageContent,
+        /// The id of the tool call this answers, if it had one.
+        tool_call_id: Option<String>,
     },
 }
 
@@ -131,9 +133,14 @@ impl From<nobodywho::chat::Message> for Message {
             nobodywho::chat::Message::System { content } => Message::System {
                 content: content.into(),
             },
-            nobodywho::chat::Message::Tool { name, content } => Message::Tool {
+            nobodywho::chat::Message::Tool {
+                name,
+                content,
+                tool_call_id,
+            } => Message::Tool {
                 name,
                 content: content.into(),
+                tool_call_id,
             },
         }
     }
@@ -154,9 +161,14 @@ fn message_to_core(msg: Message) -> Result<nobodywho::chat::Message, String> {
         Message::System { content } => nobodywho::chat::Message::System {
             content: content_to_core(content)?,
         },
-        Message::Tool { name, content } => nobodywho::chat::Message::Tool {
+        Message::Tool {
+            name,
+            content,
+            tool_call_id,
+        } => nobodywho::chat::Message::Tool {
             name,
             content: content_to_core(content)?,
+            tool_call_id,
         },
     })
 }
@@ -286,6 +298,8 @@ fn build_text_to_speech_config(
 
 #[flutter_rust_bridge::frb(mirror(ToolCall))]
 pub struct _ToolCall {
+    /// Ties the call to its result. Always set on the calls the model makes.
+    pub id: Option<String>,
     pub name: String,
     pub arguments: serde_json::Value, // Flexible structure for arbitrary arguments
 }

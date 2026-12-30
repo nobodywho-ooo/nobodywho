@@ -6,6 +6,7 @@ use monty::MontyRun;
 use monty_types::{
     CompileOptions, DEFAULT_MAX_SUSPENSIONS, PrintWriter, ResourceLimits, ResourceTracker,
 };
+use rand::distr::{Alphanumeric, SampleString};
 use serde::{Deserialize, Serialize, ser::Serializer};
 use std::{sync::Arc, time::Duration};
 
@@ -190,9 +191,56 @@ impl Serialize for Tool {
 
 /// A tool call extracted from LLM output.
 #[derive(Debug, Deserialize, Clone, PartialEq)]
+#[serde(from = "ToolCallShape")]
 pub struct ToolCall {
+    /// Ties the call to its result. Always set on the calls a model makes here;
+    /// a call from elsewhere keeps the id it came with, if any.
+    pub id: Option<String>,
     pub name: String,
     pub arguments: serde_json::Value,
+}
+
+impl ToolCall {
+    /// Nine alphanumeric characters, the only ids some Mistral templates accept.
+    pub(crate) fn with_new_id(mut self) -> Self {
+        self.id = Some(Alphanumeric.sample_string(&mut rand::rng(), 9));
+        self
+    }
+}
+
+/// The shapes a call can be read from: the one it serializes to, or flat.
+#[derive(Deserialize)]
+#[serde(
+    untagged,
+    expecting = r#"invalid tool call: expected {"function": {"name": "...", "arguments": {...}}} or {"name": "...", "arguments": {...}}, with an optional string "id""#
+)]
+enum ToolCallShape {
+    Nested {
+        id: Option<String>,
+        function: FunctionCall,
+    },
+    Flat {
+        id: Option<String>,
+        #[serde(flatten)]
+        function: FunctionCall,
+    },
+}
+
+#[derive(Deserialize)]
+struct FunctionCall {
+    name: String,
+    arguments: serde_json::Value,
+}
+
+impl From<ToolCallShape> for ToolCall {
+    fn from(shape: ToolCallShape) -> Self {
+        let (ToolCallShape::Nested { id, function } | ToolCallShape::Flat { id, function }) = shape;
+        Self {
+            id,
+            name: function.name,
+            arguments: function.arguments,
+        }
+    }
 }
 
 // Serialize tools according to https://huggingface.co/blog/unified-tool-use
@@ -201,14 +249,17 @@ impl Serialize for ToolCall {
     where
         S: Serializer,
     {
-        serde_json::json!({
+        let mut call = serde_json::json!({
             "type" : "function",
             "function": {
                 "name": &self.name,
                 "arguments": &self.arguments,
             }
-        })
-        .serialize(serializer)
+        });
+        if let Some(id) = &self.id {
+            call["id"] = id.as_str().into();
+        }
+        call.serialize(serializer)
     }
 }
 
@@ -245,21 +296,68 @@ mod tests {
 
     #[test]
     fn test_tool_call_serialization() {
-        let tool_call = ToolCall {
+        let mut tool_call = ToolCall {
+            id: None,
             name: "test_tool".to_string(),
             arguments: json!({"arg": "value"}),
         };
+        let mut expected = json!({
+            "type" : "function",
+            "function": {
+                "name": "test_tool",
+                "arguments": {"arg": "value"}
+            }
+        });
+        assert_eq!(serde_json::to_value(&tool_call).unwrap(), expected);
 
-        let serialized = serde_json::to_value(&tool_call).unwrap();
-        assert_eq!(
-            serialized,
-            json!({
-                "type" : "function",
-                "function": {
-                    "name": "test_tool",
-                    "arguments": {"arg": "value"}
-                }
-            })
-        );
+        tool_call.id = Some("call_1".to_string());
+        expected["id"] = "call_1".into();
+        assert_eq!(serde_json::to_value(&tool_call).unwrap(), expected);
+    }
+
+    #[test]
+    fn tool_calls_read_back_from_either_shape() {
+        for id in [None, Some("call_1".to_string())] {
+            let call = ToolCall {
+                id: id.clone(),
+                name: "test_tool".to_string(),
+                arguments: json!({"arg": "value"}),
+            };
+            let nested = serde_json::to_value(&call).unwrap();
+            let flat = json!({"id": id, "name": "test_tool", "arguments": {"arg": "value"}});
+            for shape in [nested, flat] {
+                assert_eq!(serde_json::from_value::<ToolCall>(shape).unwrap(), call);
+            }
+        }
+    }
+
+    #[test]
+    fn an_unreadable_tool_call_says_what_was_expected() {
+        for shape in [
+            json!({"function": {"arguments": {}}}),
+            json!({"name": "test_tool"}),
+            json!({"id": 1, "name": "test_tool", "arguments": {}}),
+        ] {
+            let error = serde_json::from_value::<ToolCall>(shape).unwrap_err();
+            assert!(
+                error.to_string().contains(r#"an optional string "id""#),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn new_ids_are_nine_alphanumeric_characters() {
+        let call = ToolCall {
+            id: None,
+            name: "test_tool".to_string(),
+            arguments: json!({}),
+        };
+        let [a, b] = [call.clone(), call].map(|call| call.with_new_id().id.unwrap());
+        assert_ne!(a, b);
+        for id in [a, b] {
+            assert_eq!(id.len(), 9);
+            assert!(id.chars().all(|c| c.is_ascii_alphanumeric()));
+        }
     }
 }

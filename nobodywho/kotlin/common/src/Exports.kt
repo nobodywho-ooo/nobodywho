@@ -90,8 +90,13 @@ sealed class Message {
         constructor(text: String) : this(MessageContent(text))
     }
 
-    data class Tool(val name: String, val content: MessageContent) : Message() {
-        constructor(name: String, text: String) : this(name, MessageContent(text))
+    data class Tool(
+        val name: String,
+        val content: MessageContent,
+        val toolCallId: String? = null,
+    ) : Message() {
+        constructor(name: String, text: String, toolCallId: String? = null) :
+            this(name, MessageContent(text), toolCallId)
     }
 
     companion object {
@@ -99,14 +104,14 @@ sealed class Message {
             is uniffi.nobodywho.Message.User -> User(msg.content)
             is uniffi.nobodywho.Message.Assistant -> Assistant(msg.content, msg.toolCalls)
             is uniffi.nobodywho.Message.System -> System(msg.content)
-            is uniffi.nobodywho.Message.Tool -> Tool(msg.name, msg.content)
+            is uniffi.nobodywho.Message.Tool -> Tool(msg.name, msg.content, msg.toolCallId)
         }
 
         internal fun toUniFFI(msg: Message): uniffi.nobodywho.Message = when (msg) {
             is User -> uniffi.nobodywho.Message.User(msg.content)
             is Assistant -> uniffi.nobodywho.Message.Assistant(msg.content, msg.toolCalls)
             is System -> uniffi.nobodywho.Message.System(msg.content)
-            is Tool -> uniffi.nobodywho.Message.Tool(msg.name, msg.content)
+            is Tool -> uniffi.nobodywho.Message.Tool(msg.name, msg.content, msg.toolCallId)
         }
     }
 }

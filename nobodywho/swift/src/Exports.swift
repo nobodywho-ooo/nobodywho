@@ -61,8 +61,8 @@ extension Message {
         .system(content: .text(text: text))
     }
 
-    public static func tool(name: String, _ text: String) -> Message {
-        .tool(name: name, content: .text(text: text))
+    public static func tool(name: String, _ text: String, toolCallId: String? = nil) -> Message {
+        .tool(name: name, content: .text(text: text), toolCallId: toolCallId)
     }
 }
 

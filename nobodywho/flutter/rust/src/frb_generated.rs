@@ -4860,6 +4860,7 @@ fn wire__crate__noop_on_download_progress_impl(
 #[allow(clippy::unnecessary_literal_unwrap)]
 const _: fn() = || {
     let ToolCall = None::<crate::ToolCall>.unwrap();
+    let _: Option<String> = ToolCall.id;
     let _: String = ToolCall.name;
     let _: serde_json::Value = ToolCall.arguments;
 };
@@ -5789,9 +5790,11 @@ impl SseDecode for crate::Message {
             3 => {
                 let mut var_name = <String>::sse_decode(deserializer);
                 let mut var_content = <crate::MessageContent>::sse_decode(deserializer);
+                let mut var_toolCallId = <Option<String>>::sse_decode(deserializer);
                 return crate::Message::Tool {
                     name: var_name,
                     content: var_content,
+                    tool_call_id: var_toolCallId,
                 };
             }
             _ => {
@@ -6072,9 +6075,11 @@ impl SseDecode for crate::ShiftTarget {
 impl SseDecode for crate::ToolCall {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_id = <Option<String>>::sse_decode(deserializer);
         let mut var_name = <String>::sse_decode(deserializer);
         let mut var_arguments = <serde_json::Value>::sse_decode(deserializer);
         return crate::ToolCall {
+            id: var_id,
             name: var_name,
             arguments: var_arguments,
         };
@@ -6663,10 +6668,15 @@ impl flutter_rust_bridge::IntoDart for crate::Message {
             crate::Message::System { content } => {
                 [2.into_dart(), content.into_into_dart().into_dart()].into_dart()
             }
-            crate::Message::Tool { name, content } => [
+            crate::Message::Tool {
+                name,
+                content,
+                tool_call_id,
+            } => [
                 3.into_dart(),
                 name.into_into_dart().into_dart(),
                 content.into_into_dart().into_dart(),
+                tool_call_id.into_into_dart().into_dart(),
             ]
             .into_dart(),
             _ => {
@@ -6748,6 +6758,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::ShiftTarget> for crate::ShiftTarge
 impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::ToolCall> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.0.id.into_into_dart().into_dart(),
             self.0.name.into_into_dart().into_dart(),
             self.0.arguments.into_into_dart().into_dart(),
         ]
@@ -7497,10 +7508,15 @@ impl SseEncode for crate::Message {
                 <i32>::sse_encode(2, serializer);
                 <crate::MessageContent>::sse_encode(content, serializer);
             }
-            crate::Message::Tool { name, content } => {
+            crate::Message::Tool {
+                name,
+                content,
+                tool_call_id,
+            } => {
                 <i32>::sse_encode(3, serializer);
                 <String>::sse_encode(name, serializer);
                 <crate::MessageContent>::sse_encode(content, serializer);
+                <Option<String>>::sse_encode(tool_call_id, serializer);
             }
             _ => {
                 unimplemented!("");
@@ -7752,6 +7768,7 @@ impl SseEncode for crate::ShiftTarget {
 impl SseEncode for crate::ToolCall {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<String>>::sse_encode(self.id, serializer);
         <String>::sse_encode(self.name, serializer);
         <serde_json::Value>::sse_encode(self.arguments, serializer);
     }

@@ -3559,10 +3559,11 @@ fn normalize_chat_tool_call(
         }
         arguments => arguments.clone(),
     };
-    if let Some(id) = fields.get("id").and_then(serde_json::Value::as_str) {
+    let id = fields.get("id").and_then(serde_json::Value::as_str);
+    if let Some(id) = id {
         tool_names.insert(id.to_string(), name.to_string());
     }
-    Ok(serde_json::json!({"name": name, "arguments": arguments}))
+    Ok(serde_json::json!({"id": id, "name": name, "arguments": arguments}))
 }
 
 fn chat_messages_from_python(
@@ -3787,7 +3788,10 @@ fn completion_tool_calls(
         .enumerate()
         .map(|(index, call)| ChatCompletionToolCall {
             index,
-            id: format!("call-{response_id}-{index}"),
+            id: call
+                .id
+                .clone()
+                .unwrap_or_else(|| format!("call-{response_id}-{index}")),
             r#type: "function".to_string(),
             function: ChatCompletionFunction {
                 name: call.name.clone(),

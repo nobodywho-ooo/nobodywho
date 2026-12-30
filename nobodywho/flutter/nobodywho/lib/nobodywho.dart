@@ -102,8 +102,8 @@ nobodywho.Message systemMessage(String text) =>
     nobodywho.Message.system(content: textContent(text));
 
 /// A tool-response message.
-nobodywho.Message toolMessage(String name, String text) =>
-    nobodywho.Message.tool(name: name, content: textContent(text));
+nobodywho.Message toolMessage(String name, String text, {String? toolCallId}) =>
+    nobodywho.Message.tool(name: name, content: textContent(text), toolCallId: toolCallId);
 
 extension MessageContentText on nobodywho.MessageContent {
   /// This content as text.
