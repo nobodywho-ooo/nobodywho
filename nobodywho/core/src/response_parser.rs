@@ -126,6 +126,7 @@ impl ResponseParser {
                 PieceKind::Close => {
                     if let Some((name, arguments)) = self.call.take() {
                         self.calls.push(ToolCall {
+                            id: None,
                             name,
                             arguments: serde_json::from_str(&arguments)
                                 .expect("the splitter writes arguments as JSON"),
@@ -346,6 +347,7 @@ mod tests {
         assert_eq!(
             generation.calls,
             [ToolCall {
+                id: None,
                 name: "get_weather".into(),
                 arguments: json!({ "city": "Oslo" }),
             }]

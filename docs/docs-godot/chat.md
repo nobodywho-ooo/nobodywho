@@ -82,8 +82,9 @@ print(msgs[0]["content"]) # "Is water wet?"
 ```
 
 Each message is a dictionary with a `"role"` (`"user"`, `"assistant"`, `"system"`, or `"tool"`)
-and its `"content"`. You can replace the whole history with `set_chat_history()` — useful for
-seeding a conversation or restoring a saved one:
+and its `"content"`. A tool message's `"tool_call_id"` is the `"id"` of the call it answers.
+You can replace the whole history with `set_chat_history()` — useful for seeding a conversation
+or restoring a saved one:
 
 ```gdscript
 await chat.set_chat_history([

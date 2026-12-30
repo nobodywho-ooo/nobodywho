@@ -138,6 +138,9 @@ def test_tool_calling(chat):
     assert tool_responses[0]["name"] == "sparklify"
     assert tool_responses[0]["content"] == "✨JULEMAND✨"
 
+    assert tool_calls[0]["id"]
+    assert tool_responses[0]["tool_call_id"] == tool_calls[0]["id"]
+
 
 def test_saved_tool_history_can_be_restored(chat):
     history = [
@@ -147,6 +150,7 @@ def test_saved_tool_history_can_be_restored(chat):
             "content": "",
             "tool_calls": [
                 {
+                    "id": "call_from_elsewhere",
                     "type": "function",
                     "function": {
                         "name": "sparklify",
@@ -159,6 +163,7 @@ def test_saved_tool_history_can_be_restored(chat):
             "role": "tool",
             "name": "sparklify",
             "content": "✨JULEMAND✨",
+            "tool_call_id": "call_from_elsewhere",
         },
     ]
     chat.set_chat_history(json.loads(json.dumps(history)))

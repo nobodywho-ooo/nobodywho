@@ -124,6 +124,7 @@ fn tools() -> Vec<Tool> {
 
 fn call(name: &str, arguments: Value) -> ToolCall {
     ToolCall {
+        id: None,
         name: name.to_string(),
         arguments,
     }
