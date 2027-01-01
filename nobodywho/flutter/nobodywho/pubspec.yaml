@@ -42,11 +42,13 @@ flutter:
     platforms:
       android:
         ffiPlugin: true
-      ios:
-        ffiPlugin: true
       linux:
         ffiPlugin: true
+      ios:
+        ffiPlugin: true
+        sharedDarwinSource: true
       macos:
         ffiPlugin: true
+        sharedDarwinSource: true
       windows:
         ffiPlugin: true

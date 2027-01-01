@@ -366,59 +366,15 @@ jobs:
 
       - name: Build XCFramework
         run: |
-          # Create Info.plist template (will be copied to each framework)
-          cat > Info.plist << 'EOF'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
-            "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-              <key>CFBundleExecutable</key>
-              <string>nobodywho_flutter</string>
-              <key>CFBundleIdentifier</key>
-              <string>ooo.nobodywho.flutter</string>
-              <key>CFBundleInfoDictionaryVersion</key>
-              <string>6.0</string>
-              <key>CFBundleName</key>
-              <string>nobodywho_flutter</string>
-              <key>CFBundlePackageType</key>
-              <string>FMWK</string>
-              <key>CFBundleVersion</key>
-              <string>1</string>
-          </dict>
-          </plist>
-          EOF
-
-          # iOS simulator (aarch64 only, no lipo needed in CI)
-          mkdir -p ios-sim/nobodywho_flutter.framework
-          cp libnobodywho-flutter-aarch64-apple-ios-sim-release.dylib ios-sim/nobodywho_flutter.framework/nobodywho_flutter
-          install_name_tool -id @rpath/nobodywho_flutter.framework/nobodywho_flutter ios-sim/nobodywho_flutter.framework/nobodywho_flutter
-          cp Info.plist ios-sim/nobodywho_flutter.framework/
-
-          # macOS universal binary (versioned framework structure required for macOS deep bundles)
-          lipo -create -output macos-universal.dylib \
-            libnobodywho-flutter-aarch64-apple-darwin-release.dylib \
-            libnobodywho-flutter-x86_64-apple-darwin-release.dylib
-          mkdir -p macos/nobodywho_flutter.framework/Versions/A/Resources
-          cp macos-universal.dylib macos/nobodywho_flutter.framework/Versions/A/nobodywho_flutter
-          install_name_tool -id @rpath/nobodywho_flutter.framework/nobodywho_flutter macos/nobodywho_flutter.framework/Versions/A/nobodywho_flutter
-          cp Info.plist macos/nobodywho_flutter.framework/Versions/A/Resources/
-          ln -sf A macos/nobodywho_flutter.framework/Versions/Current
-          ln -sf Versions/Current/nobodywho_flutter macos/nobodywho_flutter.framework/nobodywho_flutter
-          ln -sf Versions/Current/Resources macos/nobodywho_flutter.framework/Resources
-
-          # iOS device (arm64)
-          mkdir -p ios-device/nobodywho_flutter.framework
-          cp libnobodywho-flutter-aarch64-apple-ios-release.dylib ios-device/nobodywho_flutter.framework/nobodywho_flutter
-          install_name_tool -id @rpath/nobodywho_flutter.framework/nobodywho_flutter ios-device/nobodywho_flutter.framework/nobodywho_flutter
-          cp Info.plist ios-device/nobodywho_flutter.framework/
-
-          # Create xcframework with dynamic frameworks
-          xcodebuild -create-xcframework \
-                  -framework ios-sim/nobodywho_flutter.framework \
-                  -framework macos/nobodywho_flutter.framework \
-                  -framework ios-device/nobodywho_flutter.framework \
-                  -output nobodywho_flutter.xcframework
+          # Stage the prebuilt CI artifacts in the target/ layout the build
+          # script expects, then assemble the xcframework from them without
+          # rebuilding.
+          for target in aarch64-apple-darwin x86_64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim; do
+            mkdir -p "nobodywho/target/$target/release"
+            cp "libnobodywho-flutter-$target-release.dylib" \
+              "nobodywho/target/$target/release/libnobodywho_flutter.dylib"
+          done
+          nobodywho/flutter/scripts/build_darwin.sh --release --skip-build --with-x86_64-macos --output-dir .
 
       - name: "Zip XCFramework"
         run: zip -y -r nobodywho_flutter.xcframework.zip nobodywho_flutter.xcframework

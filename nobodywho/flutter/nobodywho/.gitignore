@@ -39,6 +39,9 @@ migrate_working_dir/
 # binaries
 *.so
 
+# Helper symlink created by scripts/build_darwin.sh
+nobodywho_flutter.framework
+
 # Symlinks created by doctest setup
 /dog.png
 /penguin.png
